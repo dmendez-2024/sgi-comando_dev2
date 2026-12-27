@@ -12,7 +12,10 @@ import java.time.LocalDate;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** M03: 100 × puestos con IC &lt; 100 / puestos evaluados (operational_assignment.compatibility_index). */
+/**
+ * M03 (puntos con cobertura no idónea por IC): 100 × puntos con algún agente que cubrió con IC del relevo &lt; 100 /
+ * puntos evaluados. Misma población y regla que /api/dashboard/suitability; el IC de la asignación no interviene.
+ */
 @QuarkusTest
 class CompatibilityIndexReportingEvidenceProviderTest {
     @Inject ReportingSource source;
@@ -20,89 +23,111 @@ class CompatibilityIndexReportingEvidenceProviderTest {
     @Inject EntityManager em;
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
 
-    private Object[] post() {
-        return QuarkusTransaction.requiringNew().call(() -> (Object[]) em.createNativeQuery(
-            "select po.id,p.company_id from post po join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id "
-            + "join company c on c.id=p.company_id where c.company_type='SECURITY' limit 1").getSingleResult());
-    }
-    private UUID shift(UUID post, LocalDate day, int startHour, int endHour) {
+    private record Fixture(UUID post, UUID company, UUID shift, Instant start) {}
+
+    /** Puesto evaluable (servicio y puesto activos y configurados, punto sin asignación pendiente) con un turno diurno requerido. */
+    private Fixture fixture(LocalDate day) {
         return QuarkusTransaction.requiringNew().call(() -> {
-            UUID id = UUID.randomUUID();
-            Instant start = day.atTime(startHour, 0).atZone(ReportingPeriod.ZONE).toInstant();
-            Instant end = day.atTime(endHour, 0).atZone(ReportingPeriod.ZONE).toInstant();
+            Object[] row = (Object[]) em.createNativeQuery("""
+                select po.id,p.company_id from post po
+                join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
+                join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+                join company c on c.id=p.company_id
+                where c.company_type='SECURITY' and p.status='ACTIVE' and p.operational_assignment_status is distinct from 'PENDING'
+                  and p.operational_transition_until is null
+                  and sv.commercial_status='ACTIVE' and po.commercial_status='ACTIVE'
+                  and sv.config_status='CONFIGURED' and po.config_status='CONFIGURED'
+                limit 1
+                """).getSingleResult();
+            UUID post = (UUID) row[0], company = (UUID) row[1];
+            Instant start = day.atTime(7, 0).atZone(ReportingPeriod.ZONE).toInstant();
+            UUID shift = UUID.randomUUID();
             em.createNativeQuery("""
                 insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,local_date,shift_code,shift_name,created_at,updated_at)
                 values (:id,:tenant,:post,:start,:end,true,:day,'D12','Diurno',:start,:start)
-                """).setParameter("id", id).setParameter("tenant", tenant.instanceCountryId()).setParameter("post", post)
-                .setParameter("start", start).setParameter("end", end).setParameter("day", day).executeUpdate();
-            return id;
+                """).setParameter("id", shift).setParameter("tenant", tenant.instanceCountryId())
+                .setParameter("post", post).setParameter("start", start)
+                .setParameter("end", day.atTime(19, 0).atZone(ReportingPeriod.ZONE).toInstant()).setParameter("day", day).executeUpdate();
+            return new Fixture(post, company, shift, start);
         });
     }
-    private void assignment(UUID company, UUID shift, LocalDate day, Double compatibilityIndex, String status) {
+
+    /** Relevo ejecutado por un agente entrante con el IC guardado (null = sin IC). */
+    private void reliefWithAgent(Fixture f, Instant executedAt, Double incomingCompatibilityIndex) {
+        QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("""
+            insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,incoming_employee_id,incoming_compatibility_index,status,planned_at,executed_at,created_at,updated_at)
+            values(:id,:tenant,:post,:shift,:employee,:ic,'PENDIENTE',:planned,:executed,:executed,:executed)
+            """).setParameter("id", UUID.randomUUID()).setParameter("tenant", tenant.instanceCountryId())
+            .setParameter("post", f.post()).setParameter("shift", f.shift()).setParameter("employee", UUID.randomUUID())
+            .setParameter("ic", incomingCompatibilityIndex).setParameter("planned", f.start())
+            .setParameter("executed", executedAt).executeUpdate());
+    }
+
+    /** Asignación publicada con un IC distinto: no debe alterar el resultado. */
+    private void publishedAssignment(Fixture f, double compatibilityIndex) {
         QuarkusTransaction.requiringNew().run(() -> {
             UUID plan = UUID.randomUUID();
             em.createNativeQuery("""
                 insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at)
                 values (:id,:tenant,:company,:week,'PUBLISHED',now(),now())
                 """).setParameter("id", plan).setParameter("tenant", tenant.instanceCountryId())
-                .setParameter("company", company).setParameter("week", day).executeUpdate();
+                .setParameter("company", f.company()).setParameter("week", f.start().atZone(ReportingPeriod.ZONE).toLocalDate()).executeUpdate();
             em.createNativeQuery("""
                 insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,compatibility_index,status,created_at,updated_at)
-                values (:id,:tenant,:plan,:shift,null,:ic,:status,now(),now())
+                values (:id,:tenant,:plan,:shift,null,:ic,'CONFIRMED',now(),now())
                 """).setParameter("id", UUID.randomUUID()).setParameter("tenant", tenant.instanceCountryId())
-                .setParameter("plan", plan).setParameter("shift", shift).setParameter("ic", compatibilityIndex).setParameter("status", status).executeUpdate();
+                .setParameter("plan", plan).setParameter("shift", f.shift()).setParameter("ic", compatibilityIndex).executeUpdate();
         });
     }
+
     private LocalDate freshDay(int offset) {
         return LocalDate.of(1990, 1, 1).plusDays(Math.floorMod(suffix.hashCode(), 4000) + offset);
     }
+
     private ObjectNode m03(UUID company, LocalDate day, Instant cutoff) {
         ObjectNode snapshot = QuarkusTransaction.requiringNew().call(() -> source.capture(new ReportingPeriod(day, "DAY"), company, cutoff));
         return (ObjectNode) snapshot.path("companies").path(0).path("ndoInputs").path("M03");
     }
 
-    @Test void belowHundredCompatibilityIndexCountsAsGap() {
-        Object[] row = post(); UUID postId = (UUID) row[0], company = (UUID) row[1];
+    @Test void reliefIncomingCompatibilityBelowHundredCountsAsGap() {
         LocalDate day = freshDay(0);
-        UUID shift = shift(postId, day, 7, 19);
-        assignment(company, shift, day, 85.0, "CONFIRMED");
-        ObjectNode m03 = m03(company, day, day.atTime(23, 0).atZone(ReportingPeriod.ZONE).toInstant());
+        Fixture f = fixture(day);
+        reliefWithAgent(f, f.start().plusSeconds(300), 85.0);
+        ObjectNode m03 = m03(f.company(), day, day.atTime(23, 0).atZone(ReportingPeriod.ZONE).toInstant());
         assertEquals(1.0, m03.path("x").asDouble()); assertEquals(1.0, m03.path("d").asDouble());
     }
 
-    @Test void hundredCompatibilityIndexIsNotAGap() {
-        Object[] row = post(); UUID postId = (UUID) row[0], company = (UUID) row[1];
+    @Test void reliefIncomingCompatibilityOfHundredIsNotAGap() {
         LocalDate day = freshDay(1);
-        UUID shift = shift(postId, day, 7, 19);
-        assignment(company, shift, day, 100.0, "CONFIRMED");
-        ObjectNode m03 = m03(company, day, day.atTime(23, 0).atZone(ReportingPeriod.ZONE).toInstant());
+        Fixture f = fixture(day);
+        reliefWithAgent(f, f.start().plusSeconds(300), 100.0);
+        ObjectNode m03 = m03(f.company(), day, day.atTime(23, 0).atZone(ReportingPeriod.ZONE).toInstant());
         assertEquals(0.0, m03.path("x").asDouble()); assertEquals(1.0, m03.path("d").asDouble());
     }
 
-    @Test void missingCompatibilityIndexIsExcludedNotCountedAsZero() {
-        Object[] row = post(); UUID postId = (UUID) row[0], company = (UUID) row[1];
+    @Test void reliefWithoutIncomingCompatibilityCountsAsZeroAndIsAGap() {
         LocalDate day = freshDay(2);
-        UUID shift = shift(postId, day, 7, 19);
-        assignment(company, shift, day, null, "CONFIRMED");
-        ObjectNode m03 = m03(company, day, day.atTime(23, 0).atZone(ReportingPeriod.ZONE).toInstant());
-        assertTrue(m03.path("x").isNull(), "sin índice calculado, no hay universo evaluado: debe seguir ND, no 0/0");
+        Fixture f = fixture(day);
+        reliefWithAgent(f, f.start().plusSeconds(300), null);
+        ObjectNode m03 = m03(f.company(), day, day.atTime(23, 0).atZone(ReportingPeriod.ZONE).toInstant());
+        assertEquals(1.0, m03.path("x").asDouble()); assertEquals(1.0, m03.path("d").asDouble());
     }
 
-    @Test void removedAssignmentIsExcluded() {
-        Object[] row = post(); UUID postId = (UUID) row[0], company = (UUID) row[1];
+    @Test void assignmentCompatibilityDoesNotReplaceTheReliefValue() {
         LocalDate day = freshDay(3);
-        UUID shift = shift(postId, day, 7, 19);
-        assignment(company, shift, day, 50.0, "REMOVED");
-        ObjectNode m03 = m03(company, day, day.atTime(23, 0).atZone(ReportingPeriod.ZONE).toInstant());
-        assertTrue(m03.path("x").isNull());
+        Fixture f = fixture(day);
+        publishedAssignment(f, 50.0);
+        reliefWithAgent(f, f.start().plusSeconds(300), 100.0);
+        ObjectNode m03 = m03(f.company(), day, day.atTime(23, 0).atZone(ReportingPeriod.ZONE).toInstant());
+        assertEquals(0.0, m03.path("x").asDouble(), "el IC de la asignación (50) no debe usarse: el relevo dice 100");
+        assertEquals(1.0, m03.path("d").asDouble());
     }
 
     @Test void pendingShiftStillOpenAtCutoffLeavesM03AsNd() {
-        Object[] row = post(); UUID postId = (UUID) row[0], company = (UUID) row[1];
         LocalDate day = freshDay(4);
-        UUID shift = shift(postId, day, 7, 19);
-        assignment(company, shift, day, 50.0, "CONFIRMED");
-        ObjectNode m03 = m03(company, day, day.atTime(12, 0).atZone(ReportingPeriod.ZONE).toInstant());
+        Fixture f = fixture(day);
+        reliefWithAgent(f, f.start().plusSeconds(300), 50.0);
+        ObjectNode m03 = m03(f.company(), day, day.atTime(12, 0).atZone(ReportingPeriod.ZONE).toInstant());
         assertTrue(m03.path("x").isNull(), "el turno sigue abierto al corte; no se adelanta una conclusión parcial");
     }
 }

@@ -100,7 +100,7 @@ public class LogbookRecordPageResource {
         pageQuery.setParameter("limit", limit).setParameter("offset", offset);
         @SuppressWarnings("unchecked") List<Object[]> rows = pageQuery.getResultList();
         Set<UUID> accreditations = new HashSet<>();
-        for (Object[] row : rows) accreditations.add(UUID.fromString(row[22].toString()));
+        for (Object[] row : rows) { accreditations.add(UUID.fromString(row[22].toString())); accreditations.add(UUID.fromString(row[27].toString())); }
         ArrayNode items = LogbookRecordViews.toItems(mapper, rows, LogbookRecordViews.labels(em, mapper, tenant.instanceCountryId(), accreditations));
         List<Object> list = new ArrayList<>(items.size());
         items.forEach(list::add);

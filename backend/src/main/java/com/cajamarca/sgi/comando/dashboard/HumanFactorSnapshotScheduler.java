@@ -44,7 +44,7 @@ public class HumanFactorSnapshotScheduler {
             join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
             where po.instance_country_id=:tenant and p.company_id is not null
               and p.status='ACTIVE' and po.commercial_status='ACTIVE' and sv.commercial_status='ACTIVE'
-            group by po.instance_country_id,p.company_id,coalesce(sv.client_id,:noClient)
+            group by 1,3,4
             """)
             .setParameter("capturedAt", capturedAt).setParameter("tenant", instanceCountryId)
             .setParameter("noClient", NO_CLIENT).executeUpdate();
@@ -53,6 +53,9 @@ public class HumanFactorSnapshotScheduler {
                 select e.company_id,count(distinct e.employee_id) as personnel
                 from employee_operational_snapshot e
                 where e.instance_country_id=:tenant and e.employment_status='ACTIVE' and e.role_code in (:roles)
+                  and not exists (select 1 from employee_unavailability_snapshot u
+                    where u.instance_country_id=e.instance_country_id and u.employee_id=e.employee_id
+                      and u.source_status='ACTIVE' and u.starts_at<=:capturedAt and u.ends_at>:capturedAt)
                   and (e.role_code not in ('Monitor','MONITOR') or exists (
                     select 1 from operational_assignment ma
                     join assignment_plan map on map.id=ma.assignment_plan_id and map.instance_country_id=ma.instance_country_id

@@ -59,11 +59,11 @@ export function safeReturnTo(candidate:string|null,base:string){
   }catch{return fallback;}
 }
 
-export type RouteContext={attentionCase?:string;conversationId?:string;companyId?:string;notificationId?:string};
+export type RouteContext={attentionCase?:string;conversationId?:string;companyId?:string;notificationId?:string;employeeId?:string};
 export function routeContext(value:unknown):RouteContext{
   const context:RouteContext={};
   if(!value||typeof value!=='object')return context;
-  for(const key of ['attentionCase','conversationId','companyId','notificationId'] as const){
+  for(const key of ['attentionCase','conversationId','companyId','notificationId','employeeId'] as const){
     const field=(value as Record<string,unknown>)[key];
     if(typeof field==='string'&&field)context[key]=field;
   }

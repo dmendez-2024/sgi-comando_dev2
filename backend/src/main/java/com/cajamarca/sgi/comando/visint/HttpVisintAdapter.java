@@ -29,6 +29,8 @@ public class HttpVisintAdapter implements VisintPort {
     @ConfigProperty(name="sgi.visint.auth-header", defaultValue="X-API-Key") String authHeader;
     @ConfigProperty(name="sgi.visint.auth-scheme") Optional<String> authScheme;
     @ConfigProperty(name="sgi.visint.timeout-seconds", defaultValue="60") int timeoutSeconds;
+    /** Porte revisa dos fotos completas: VISINT responde TIMEOUT a los 180 s. */
+    @ConfigProperty(name="sgi.visint.uniform-timeout-seconds", defaultValue="200") int uniformTimeoutSeconds;
 
     @Override
     public ReviewResult review(ReviewRequest r) {
@@ -38,7 +40,9 @@ public class HttpVisintAdapter implements VisintPort {
         String credential = credential(target.token(), token);
         LOG.debugf("Token de VISINT: %s", target.token() != null ? "CORE" : credential != null ? "SGI_VISINT_TOKEN" : "ninguno");
         Multipart form = new Multipart();
-        form.field("requestId", r.reviewId() + "-" + r.attempt());
+        boolean uniform = ValidationType.UNIFORM.equals(r.validationType());
+        // Porte: el mismo requestId en cada reintento (VISINT puede haber terminado en segundo plano y devuelve lo guardado).
+        form.field("requestId", uniform ? r.reviewId().toString() : r.reviewId() + "-" + r.attempt());
         form.field("source", "SGI_COM");
         form.field("companyId", r.companyId());
         form.field("pointId", r.pointId());
@@ -52,11 +56,13 @@ public class HttpVisintAdapter implements VisintPort {
         EvidenceRef photo = r.evidence();
         form.field("evidenceId", photo.evidenceId());
         // Umbral de decisión que exige VISINT en cada petición: PASS si la mejor coincidencia lo alcanza o supera.
-        form.field("matchThreshold", MatchThreshold.format(r.matchThreshold()));
+        if (!uniform) form.field("matchThreshold", MatchThreshold.format(r.matchThreshold()));
         form.field("capturedAt", photo.capturedAt());
         form.field("latitude", photo.latitude());
         form.field("longitude", photo.longitude());
         form.file("image", photo.evidenceId().toString(), photo.contentType(), photo(photo.bucket(), photo.objectKey()));
+        EvidenceRef side = r.sideEvidence();
+        if (side != null) form.file("sideImage", side.evidenceId().toString(), side.contentType(), photo(side.bucket(), side.objectKey()));
         for (StandardRef s : r.standards()) {
             form.file("referenceImages", s.imageId().toString(), s.contentType(), photo(s.bucket(), s.objectKey()));
             form.field("referenceIds", s.imageId());
@@ -66,7 +72,7 @@ public class HttpVisintAdapter implements VisintPort {
             form.file("referenceImages", inline.referenceId().toString(), inline.contentType(), inline.content());
             form.field("referenceIds", inline.referenceId());
         }
-        HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(timeoutSeconds))
+        HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(uniform ? uniformTimeoutSeconds : timeoutSeconds))
             .header("Content-Type", "multipart/form-data; boundary=" + form.boundary)
             .header("X-Correlation-Id", r.correlationId().toString())
             .POST(HttpRequest.BodyPublishers.ofByteArray(form.bytes()));
@@ -91,10 +97,26 @@ public class HttpVisintAdapter implements VisintPort {
                 throw new VisintUnavailableException(detail);
             }
             // Otro 4xx con veredicto estructurado: se interpreta su status.
-            if (hasStatus(res.body(), mapper)) return parseResult(res.body(), mapper);
+            if (hasStatus(res.body(), mapper)) return uniform ? parseUniform(res.body(), mapper) : parseResult(res.body(), mapper);
             throw new VisintUnavailableException(detail);
         }
-        return parseResult(res.body(), mapper);
+        return uniform ? parseUniform(res.body(), mapper) : parseResult(res.body(), mapper);
+    }
+
+    /**
+     * Porte. PASS cumple; FAIL_NON_COMPLIANT no cumple; REVIEW_REQUIRED va a revisión humana (queda como FAIL con
+     * reasonCode HUMAN_REVIEW_REQUIRED, que la pantalla muestra como "Para revisar"). FAIL_QUALITY / FAIL_INVALID_IMAGE no son
+     * una falta del agente: las fotos no se pudieron inspeccionar (ERROR). Se conserva el bloque "uniform".
+     */
+    static ReviewResult parseUniform(String json, ObjectMapper mapper) {
+        ReviewResult r = parseResult(json, mapper);
+        JsonNode n;
+        try { n = mapper.readTree(json); } catch (Exception e) { throw new VisintUnavailableException("Respuesta de VISINT inválida", e); }
+        String status = n.path("status").asText("").toUpperCase(Locale.ROOT);
+        boolean unusable = status.equals("FAIL_QUALITY") || status.equals("FAIL_INVALID_IMAGE");
+        JsonNode detail = n.path("uniform");
+        return new ReviewResult(r.externalId(), unusable ? "ERROR" : r.result(), r.findings(), null, r.reasonCode(), r.modelVersion(),
+            r.qualityValid(), r.qualityScore(), r.matchCompatible(), r.matchScore(), detail.isObject() ? detail.toString() : null);
     }
 
     /** Códigos HTTP que indican que VISINT no pudo atender ahora (arranque, sobrecarga, error interno): se reintentan. */

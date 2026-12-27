@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 class PersonnelRoleFilterTest {
+    @Inject com.cajamarca.sgi.comando.smc.SkillProfiles skillProfiles;
     @Inject TenantContext tenant;
     @Inject EntityManager em;
 
@@ -64,7 +65,7 @@ class PersonnelRoleFilterTest {
     }
 
     private AssignmentResource resource(Company company) {
-        AssignmentResource resource=new AssignmentResource();resource.tenant=tenant;resource.em=em;
+        AssignmentResource resource=new AssignmentResource();resource.skillProfiles=skillProfiles;resource.tenant=tenant;resource.em=em;
         resource.rolePolicy=new AssignmentRolePolicy();
         resource.scope=new AssignmentScopeService(){@Override public Set<UUID> allowedCompanyIds(){return Set.of(company.id);}};
         return resource;

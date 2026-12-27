@@ -283,11 +283,41 @@ class HttpVisintAdapterTest {
         assertEquals("BITACORA", HttpVisintAdapter.serviceType("LOGBOOK_FIELD"));
     }
 
+    /** Porte: domain=uniform, frente y perfil, sin referencias ni umbral, y el mismo requestId en cada reintento. */
+    @Test void uniformSendsBothPhotosWithoutReferencesOrThreshold() throws Exception {
+        UUID review = UUID.randomUUID(), side = UUID.fromString("66666666-6666-6666-6666-666666666666");
+        var uniform = new VisintPort.ReviewRequest(review, 3, UUID.randomUUID(), "POST_CONFIG", UUID.randomUUID(), UUID.randomUUID(),
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+            new VisintPort.EvidenceRef(EVIDENCE, "b", "k", "a".repeat(64), "image/jpeg", Instant.parse("2026-09-30T15:00:00Z"), -2.19, -79.88),
+            List.of(), UUID.randomUUID(), 0, ValidationType.UNIFORM, null,
+            new VisintPort.EvidenceRef(side, "b", "k2", "b".repeat(64), "image/jpeg", Instant.parse("2026-09-30T15:00:00Z"), -2.19, -79.88));
+        String b = sentBody(adapter("http://x", new byte[]{(byte) 0xFF, (byte) 0xD8, 1, 2}), uniform);
+        assertTrue(b.contains("name=\"domain\"\r\n\r\nuniform\r\n"), "domain=uniform");
+        assertTrue(b.contains("name=\"requestId\"\r\n\r\n" + review + "\r\n"), "requestId sin número de intento");
+        assertEquals(1, count(b, "name=\"image\""));
+        assertTrue(b.contains("name=\"sideImage\"; filename=\"" + side + ".jpg\""), "foto de perfil");
+        assertFalse(b.contains("name=\"referenceImages\""));
+        assertFalse(b.contains("name=\"matchThreshold\""));
+    }
+
+    @Test void uniformStatusesAreInterpretedApart() {
+        var fail = HttpVisintAdapter.parseUniform("{\"status\":\"FAIL_NON_COMPLIANT\",\"reasonCode\":\"UNIFORM_NON_COMPLIANT\",\"match\":{\"compatible\":false},\"uniform\":{\"indicators\":[{\"label\":\"Calzado\",\"status\":\"FAIL\"}]}}", m);
+        assertEquals("FAIL", fail.result());
+        assertTrue(fail.detail().contains("Calzado"));
+        var review = HttpVisintAdapter.parseUniform("{\"status\":\"REVIEW_REQUIRED\",\"reasonCode\":\"HUMAN_REVIEW_REQUIRED\",\"match\":{\"compatible\":false},\"uniform\":{}}", m);
+        assertEquals("FAIL", review.result(), "va a la bandeja del monitorista");
+        assertEquals("HUMAN_REVIEW_REQUIRED", review.reasonCode());
+        var blurry = HttpVisintAdapter.parseUniform("{\"status\":\"FAIL_QUALITY\",\"reasonCode\":\"SIDE_BLURRY\",\"uniform\":null}", m);
+        assertEquals("ERROR", blurry.result(), "foto inservible no es falta del agente");
+        assertNull(blurry.detail());
+        assertThrows(VisintUnavailableException.class, () -> HttpVisintAdapter.parseUniform("{\"status\":\"PROCESSING\"}", m));
+    }
+
     static int count(String s, String part) { int n = 0, i = 0; while ((i = s.indexOf(part, i)) >= 0) { n++; i += part.length(); } return n; }
 
     HttpVisintAdapter adapter(String url, byte[] photo) {
         HttpVisintAdapter a = new HttpVisintAdapter();
-        a.mapper = m; a.endpoint = VisintEndpoint.fixed(Optional.of(url)); a.token = Optional.of("secreto"); a.authHeader = "X-API-Key"; a.authScheme = Optional.empty(); a.timeoutSeconds = 5;
+        a.mapper = m; a.endpoint = VisintEndpoint.fixed(Optional.of(url)); a.token = Optional.of("secreto"); a.authHeader = "X-API-Key"; a.authScheme = Optional.empty(); a.timeoutSeconds = 5; a.uniformTimeoutSeconds = 5;
         a.storage = new StorageService() { @Override public byte[] read(String bucket, String key) { return photo; } };
         return a;
     }

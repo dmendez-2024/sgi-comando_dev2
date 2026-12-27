@@ -63,6 +63,42 @@ class SmcSkillPointsDatabaseTest {
         });
     }
 
+    @Test void liveReaderUsesLatestEventAndConfiguredPostMinima() throws Exception {
+        var first=event(UUID.randomUUID(),"2026-12-17T10:00:00-05:00");
+        var newer=event(UUID.randomUUID(),"2026-12-17T11:00:00-05:00");
+        ((com.fasterxml.jackson.databind.node.ObjectNode)newer.path("skills").get(1)).put("ph",new BigDecimal("3.999"));
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            em.createNativeQuery("create temp table post_operational_config (like public.post_operational_config including all) on commit drop").executeUpdate();
+            var reader=new SkillProfiles();reader.em=em;reader.tenant=new com.cajamarca.sgi.comando.common.TenantContext(){@Override public UUID instanceCountryId(){return tenant;}};
+            assertNull(reader.employee(employee));
+            service.receive(SmcSkillPointsService.parse(first),first);
+            assertEquals(0,reader.employee(employee).skillAccess.compareTo(new BigDecimal("0.024")));
+            service.receive(SmcSkillPointsService.parse(newer),newer);
+            var actual=reader.employee(employee);
+            assertEquals(UUID.fromString(newer.path("eventId").asText()),actual.source.eventId());
+            assertEquals(0,actual.skillAccess.compareTo(new BigDecimal("3.999")));
+            UUID post=UUID.randomUUID();
+            var c=new com.cajamarca.sgi.comando.postconfig.PostOperationalConfig();c.instanceCountryId=tenant;c.postId=post;c.postType="VIG";
+            c.description="Test";c.atsLocationKey="test";c.atsLocationLabel="Test";c.updatedByUsername="test";c.configStatus="DRAFT";
+            c.skillAttendance=1;c.skillAccessControl=4;c.skillPatrol=2;c.skillJudgement=3;c.skillTactical=5;c.skillBearing=2;c.skillLeadership=3;c.skillCustomerService=1;
+            c.persistAndFlush();assertNull(reader.requirement(post));
+            c.configStatus="CONFIGURED";c.persistAndFlush();
+            var required=reader.requirement(post);
+            assertEquals(new BigDecimal("4"),required.skillAccess);assertEquals(new BigDecimal("1"),required.skillDiscipline);
+            assertEquals(new BigDecimal("2"),required.skillCommunication);assertEquals(new BigDecimal("3"),required.skillResponse);
+            assertEquals(c.id,required.configId);
+            assertTrue(actual.skillAccess.compareTo(required.skillAccess)<0);
+            assertNotNull(SkillProfiles.compatibility(actual,required));
+            reader.tenant=new com.cajamarca.sgi.comando.common.TenantContext(){@Override public UUID instanceCountryId(){return UUID.randomUUID();}};
+            assertNull(reader.employee(employee));assertNull(reader.requirement(post));
+            // Identity rebinding must not reuse another person's PH.
+            em.createNativeQuery("update employee_operational_snapshot set persona_id=54321").executeUpdate();
+            reader.tenant=new com.cajamarca.sgi.comando.common.TenantContext(){@Override public UUID instanceCountryId(){return tenant;}};
+            assertNull(reader.employee(employee));
+        });
+    }
+
     @Test void rejectsSameEventIdWithDifferentData() throws Exception {
         var original=event(UUID.randomUUID(),"2026-12-17T10:00:00-05:00");
         var changed=original.deepCopy();

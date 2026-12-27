@@ -55,6 +55,16 @@ public class AssignmentPublicationService {
     public List<OperationalAssignmentEntity> active(AssignmentPlanEntity plan) {
         return OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id);
     }
+    /** Asignación vigente de un turno del plan. La base admite una sola por turno (ux_assignment_one_active_per_shift). */
+    private OperationalAssignmentEntity active(AssignmentPlanEntity plan,UUID shiftId) {
+        return OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,shiftId).firstResult();
+    }
+    /** Turnos de los cambios del Borrador, leídos de una vez: uno por uno era una consulta por cada cambio. */
+    private Map<UUID,ShiftOccurrenceEntity> entryShifts(Revision revision) {
+        return ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
+            "select s from ShiftOccurrenceEntity s, AssignmentRevisionEntry e where e.instanceCountryId=?1 and e.revisionId=?2 and s.id=e.shiftId",
+            tenant.instanceCountryId(),revision.id).stream().collect(Collectors.toMap(s->s.id,s->s));
+    }
     public String fingerprint(AssignmentPlanEntity plan) {
         List<String> parts = active(plan).stream().map(a -> a.id+"|"+a.shiftOccurrenceId+"|"+a.effectiveEmployeeId()+"|"+a.status+"|"+a.actualAssignedAt)
             .sorted().collect(Collectors.toCollection(ArrayList::new));
@@ -90,14 +100,15 @@ public class AssignmentPublicationService {
         if(entries.stream().anyMatch(e->!e.baseCaptured))
             return revision.baseVersion!=plan.publicationVersion||!revision.baseFingerprint.equals(fingerprint(plan))?List.of(WHOLE_WEEK):List.of();
         if(entries.isEmpty())return List.of();
-        Instant now=now();
+        Instant now=now();Duration margin=margin();
+        Map<UUID,ShiftOccurrenceEntity> shifts=entryShifts(revision);
         Set<UUID> inPlan=planShifts(plan).stream().map(s->s.id).collect(Collectors.toSet());
         Map<UUID,UUID> current=currentEmployees(plan);
         List<UUID> out=new ArrayList<>();
         for(Entry e:entries){
             if(e.shiftId.equals(ignoreShift))continue;
-            ShiftOccurrenceEntity s=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(s!=null&&!editable(s.startsAt,now))continue;
+            ShiftOccurrenceEntity s=shifts.get(e.shiftId);
+            if(s!=null&&!editable(s.startsAt,now,margin))continue;
             if(s==null||!s.required||!inPlan.contains(s.id)||!s.startsAt.equals(e.baseStartsAt)||!s.endsAt.equals(e.baseEndsAt)
                 ||!Objects.equals(current.get(s.id),e.baseEmployeeId))out.add(e.shiftId);
         }
@@ -136,12 +147,13 @@ public class AssignmentPublicationService {
         if(!editable(shift.startsAt)) throw conflict(closedMessage());
         Revision r=openRevision(plan.id);if(r==null)throw conflict("Abra un Borrador de revisión antes de cambiar la publicación vigente.");
         Entry e=Entry.find("instanceCountryId=?1 and revisionId=?2 and shiftId=?3",tenant.instanceCountryId(),r.id,shift.id).firstResult();
+        OperationalAssignmentEntity current=active(plan,shift.id);UUID published=current==null?null:current.effectiveEmployeeId();
         UUID before;
-        if(e==null){before=active(plan).stream().filter(a->a.shiftOccurrenceId.equals(shift.id)).map(OperationalAssignmentEntity::effectiveEmployeeId).findFirst().orElse(null);
+        if(e==null){before=published;
             e=new Entry();e.instanceCountryId=tenant.instanceCountryId();e.revisionId=r.id;e.shiftId=shift.id;
         } else before=e.employeeId;
         // Volver a guardar el turno confirma el cambio sobre lo que está publicado ahora.
-        e.baseCaptured=true;e.baseEmployeeId=currentEmployees(plan).get(shift.id);e.baseStartsAt=shift.startsAt;e.baseEndsAt=shift.endsAt;
+        e.baseCaptured=true;e.baseEmployeeId=published;e.baseStartsAt=shift.startsAt;e.baseEndsAt=shift.endsAt;
         e.employeeId=employee;e.ic=ic;e.idScore=idScore;e.warningJson=json(warnings);e.modifiedBy=actor;e.modifiedAt=now();e.reason=reason;e.persist();
         r.modifiedBy=actor;r.modifiedAt=e.modifiedAt;
         audit(plan,shift.id,"ASSIGNMENT_REVISION_CHANGED",before,employee,actor,reason,Map.of("revisionId",r.id,"entryId",e.id));return e;
@@ -154,17 +166,24 @@ public class AssignmentPublicationService {
     public List<OperationalAssignmentEntity> overlay(AssignmentPlanEntity plan,List<OperationalAssignmentEntity> current) {
         Revision r=openRevision(plan.id);if(r==null)return current;
         Map<UUID,OperationalAssignmentEntity> map=current.stream().collect(Collectors.toMap(a->a.shiftOccurrenceId,a->a,(a,b)->a,LinkedHashMap::new));
-        for(Entry e:entries(r)) {
-            ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(shift==null||!shift.required||!editable(shift.startsAt))continue;
-            OperationalAssignmentEntity before=map.get(e.shiftId);
+        Instant now=now();Duration margin=margin();
+        List<Entry> entries=entries(r);
+        Map<UUID,ShiftOccurrenceEntity> shifts=entryShifts(r);
+        for(Entry e:entries) {
+            ShiftOccurrenceEntity shift=shifts.get(e.shiftId);
+            if(shift==null||!shift.required||!editable(shift.startsAt,now,margin))continue;
             if(e.employeeId==null){map.remove(e.shiftId);continue;}
-            OperationalAssignmentEntity view=new OperationalAssignmentEntity();view.id=before==null?e.id:before.id;view.instanceCountryId=plan.instanceCountryId;
-            view.assignmentPlanId=plan.id;view.shiftOccurrenceId=e.shiftId;view.employeeId=before==null?null:before.employeeId;view.actualEmployeeId=e.employeeId;
-            view.status="DRAFT";view.compatibilityIndex=e.ic;view.idScore=e.idScore;view.warningJson=e.warningJson;
-            view.assignedByUsername=e.modifiedBy;view.assignedAt=e.modifiedAt;view.reassignmentReason=e.reason;map.put(e.shiftId,view);
+            map.put(e.shiftId,view(plan,e,map.get(e.shiftId)));
         }
         return new ArrayList<>(map.values());
+    }
+    /** El cambio recién guardado de un turno, con la misma vista que arma overlay, sin releer el resto del Borrador. */
+    public OperationalAssignmentEntity proposal(AssignmentPlanEntity plan,Entry e) { return view(plan,e,active(plan,e.shiftId)); }
+    private static OperationalAssignmentEntity view(AssignmentPlanEntity plan,Entry e,OperationalAssignmentEntity before) {
+        OperationalAssignmentEntity view=new OperationalAssignmentEntity();view.id=before==null?e.id:before.id;view.instanceCountryId=plan.instanceCountryId;
+        view.assignmentPlanId=plan.id;view.shiftOccurrenceId=e.shiftId;view.employeeId=before==null?null:before.employeeId;view.actualEmployeeId=e.employeeId;
+        view.status="DRAFT";view.compatibilityIndex=e.ic;view.idScore=e.idScore;view.warningJson=e.warningJson;
+        view.assignedByUsername=e.modifiedBy;view.assignedAt=e.modifiedAt;view.reassignmentReason=e.reason;return view;
     }
     public void audit(AssignmentPlanEntity plan,UUID shift,String type,UUID before,UUID after,String actor,String reason,Object payload) {
         AssignmentEventEntity event=new AssignmentEventEntity();event.instanceCountryId=plan.instanceCountryId;event.assignmentPlanId=plan.id;
@@ -172,7 +191,7 @@ public class AssignmentPublicationService {
         event.actorUsername=actor;event.reason=reason;event.payloadJson=json(payload);event.occurredAt=now();event.persist();
     }
     public record PublishedAssignment(UUID assignmentId,UUID shiftOccurrenceId,UUID originalEmployeeId,UUID employeeId,String employeeName,String status,
-        BigDecimal ic,BigDecimal idScore,String warnings,String modifiedBy,Instant modifiedAt) {}
+        BigDecimal ic,BigDecimal idScore,String warnings,String modifiedBy,Instant modifiedAt,String compatibilityEvidenceJson) {}
     public record PublicationDto(int version,boolean active,Instant publishedAt,String publishedBy,Instant modifiedAt,String modifiedBy,LocalDate effectiveFrom,String reason) {}
     public List<PublicationDto> history(UUID planId) {
         // Solo las columnas de la lista: cada versión guarda una foto completa del plan (~1-2 MB) que aquí no se usa.
@@ -215,7 +234,7 @@ public class AssignmentPublicationService {
             .stream().collect(Collectors.toMap(e->e.employeeId,e->e.fullName));
         List<PublishedAssignment> assignments=rows.stream().map(a->new PublishedAssignment(a.id,a.shiftOccurrenceId,a.employeeId,a.effectiveEmployeeId(),names.get(a.effectiveEmployeeId()),a.status,
             a.compatibilityIndex,a.idScore,a.warningJson,a.actualAssignedByUsername!=null?a.actualAssignedByUsername:a.assignedByUsername,
-            a.actualAssignedAt!=null?a.actualAssignedAt:a.assignedAt)).toList();
+            a.actualAssignedAt!=null?a.actualAssignedAt:a.assignedAt,a.compatibilityEvidenceJson)).toList();
         return new Content((ArrayNode)tree(json(assignments)),(ArrayNode)tree(json(planShifts(plan))));
     }
     public void capture(AssignmentPlanEntity plan,String actor,String reason,Revision revision) {

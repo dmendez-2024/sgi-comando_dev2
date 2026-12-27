@@ -1,3 +1,4 @@
+import {formatSkillPh,skillSourceText} from '../lib/format';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Award,ChevronRight,FilterX,Gauge,Search,TriangleAlert,Upload,UserCheck,UserX,Users} from 'lucide-react';
 import {api} from '../api';
@@ -21,7 +22,7 @@ import {currentWeekStart} from '../lib/dashboardSelection';
 import {errorMessage} from '../lib/errors';
 import {utilCutNotices,utilNoteText,utilOtherNotes,utilStatusDetail} from '../lib/utilization';
 import {exportCsvInBatches} from '../utils/exportCsv';
-import {hrParams,hrCsvRow,HR_CSV_HEADER,hrCutGuard,HrCutChangedError,HR_AVAILABILITY,hrAvailabilityState,hrCoverage,hrRangeError,hrCivilDate,hrUtilBadge,hrRotationLabel,hrGenderLabel,hrGenderOptions,hrClamp,HR_ID_MAX,HR_SKILL_MAX,HR_STATUS,type HrPlace,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrUtilization} from '../lib/humanResources';
+import {hrParams,hrVisibleSkills,hrCsvRow,HR_CSV_HEADER,hrCutGuard,HrCutChangedError,HR_AVAILABILITY,hrAvailabilityState,hrUnavailableLabel,hrCoverage,hrRangeError,hrCivilDate,hrUtilBadge,hrRotationLabel,hrGenderLabel,hrGenderOptions,hrClamp,HR_ID_MAX,HR_SKILL_MAX,HR_AGE_MAX,HR_SERVICE_MAX,HR_STATUS,type HrPlace,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrUtilization} from '../lib/humanResources';
 
 const initialFilters=():HrFilters=>({weekStart:currentWeekStart(),query:'',companyId:'',clientId:'',pointId:'',postId:'',role:'',city:'',idFrom:'',idTo:'',skill:'',skillFrom:'',skillTo:'',availability:'',ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS',gender:''});
 /** Opciones de Cliente, Punto o Puesto a partir de los puestos con turnos; sin repetir y en orden alfabético. */
@@ -45,7 +46,7 @@ function IuBadge({u}:{u:HrUtilization}){
 }
 const absenceLabel:Record<string,string>={VACATION:'Vacaciones',MEDICAL_LEAVE:'Permiso médico',PERMISSION:'Permiso'};
 
-export default function RecursoHumano(){
+export default function RecursoHumano({initialEmployeeId=''}:{initialEmployeeId?:string}){
   const [filters,setFilters]=useState<HrFilters>(initialFilters);
   const [applied,setApplied]=useState<HrFilters>(initialFilters);
   const [page,setPage]=useState(0),[pageSize,setPageSize]=useState(PAGE_SIZE);
@@ -72,6 +73,14 @@ export default function RecursoHumano(){
       .finally(()=>{if(active)setDetailLoading(false)});
     return()=>{active=false};
   },[selected,applied.weekStart,report?.weekStart,detailReload]);
+  // Enlace desde el dashboard (Factor hombre): abre la ficha de esa persona sin depender de los filtros de la lista.
+  useEffect(()=>{
+    if(!initialEmployeeId)return;
+    let active=true;
+    api.humanResourceDetail(initialEmployeeId,applied.weekStart).then(result=>{if(active)setSelected(result.person)})
+      .catch(e=>{if(active)setError(errorMessage(e,{fallback:'No se pudo abrir la ficha del colaborador.'}))});
+    return()=>{active=false};
+  },[initialEmployeeId]);
   function set<K extends keyof HrFilters>(key:K,value:HrFilters[K]){setFilters(prev=>({...prev,[key]:value}))}
   /** Cliente → Punto → Puesto: al cambiar uno se limpian los que dependen de él. */
   function setPlace(key:'clientId'|'pointId'|'postId',value:string){setFilters(prev=>({...prev,[key]:value,...(key==='clientId'?{pointId:'',postId:''}:key==='pointId'?{postId:''}:{})}))}
@@ -103,19 +112,19 @@ export default function RecursoHumano(){
     {id:'company',header:'Compañía',cell:p=>p.company},
     {id:'gender',header:'Género',cell:p=>p.genero?hrGenderLabel(p.genero):'—'},
     {id:'id',header:'ID',align:'end',cell:p=>score(p.idScore)},
-    {id:'skills',header:'Habilidades',cell:p=>{const skills=p.skills.filter(s=>s.level!=null&&s.level>0);return <><span>{skills[0]?.label??'Sin habilidades recibidas'}</span>{skills.length>1&&<small>+{skills.length-1} más</small>}</>}},
+    {id:'skills',header:'Habilidades',cell:p=>{const skills=hrVisibleSkills(p.skills);return <><span>{skills[0]?.label??(p.skills.some(s=>s.level!=null)?'Sin puntajes mayores a 0':'Sin puntajes de SMC')}</span>{skills.length>1&&<small>+{skills.length-1} más</small>}</>}},
     {id:'hours',header:'Horas asignadas',align:'end',cell:p=>hours(p.assignedHours)},
     {id:'shifts',header:'Turnos programados',align:'end',cell:p=>formatNumber(p.scheduledShifts)},
     {id:'utilization',header:'Utilización (%)',align:'end',cell:p=><IuBadge u={p.utilization}/>},
     {id:'availability',header:'Disponibilidad',cell:p=>{const state=hrAvailabilityState(p);
-      return <span title={p.availabilityReason??undefined}><StatusBadge label={state==='UNAVAILABLE'?(p.unavailability.length?'Con permisos':p.transferPending?'Transferencia pendiente':'Sin horas libres'):HR_AVAILABILITY[state].label} tone={HR_AVAILABILITY[state].tone}/></span>}},
+      return <span title={p.availabilityReason??undefined}><StatusBadge label={state==='UNAVAILABLE'?hrUnavailableLabel(p):HR_AVAILABILITY[state].label} tone={HR_AVAILABILITY[state].tone}/></span>}},
     {id:'action',header:'Acción',cell:p=><button type="button" className="cj-rh-view" aria-haspopup="dialog" aria-label={`Ver a ${p.name}`} onClick={e=>{e.stopPropagation();open(p,e.currentTarget)}}>Ver<ChevronRight size={14} aria-hidden="true"/></button>},
   ];
   return <div className="nov-page cj-pilot cj-rh">
     <div className="nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Recurso Humano</h1><p>Personal activo, desempeño y asignaciones publicadas dentro de su alcance.</p></div></div>
     <KpiGrid label="Indicadores de recurso humano">
       <KpiCard icon={Users} label="Personal activo" value={kpi(summary?.people)} detail="Resultados con los filtros aplicados" tone="info"/>
-      <KpiCard icon={UserCheck} label="Disponibles" value={kpi(summary?.available)} detail={`Con horas libres en 7 días, sin permisos ni transferencias${summary?.toVerify?` · ${formatNumber(summary.toVerify)} por verificar`:''}`} tone="success"/>
+      <KpiCard icon={UserCheck} label="Disponibles" value={kpi(summary?.available)} detail={`Utilización ≤ 95 % en 56 días, sin permisos ni transferencias${summary?.toVerify?` · ${formatNumber(summary.toVerify)} por verificar`:''}`} tone="success"/>
       <KpiCard icon={Award} label="ID promedio" value={loading?'…':score(summary?.idAverage??null)} detail="Del personal filtrado con ID recibido" tone="accent"/>
       <KpiCard icon={Gauge} label="Utilización promedio" value={loading?'…':summary?.utilization56==null?(summary?.evaluable===0?'Sin datos':'—'):formatPercent(summary.utilization56)} detail={`Horas asignadas / horas disponibles (56 días)${hrCoverage(summary)?` · ${hrCoverage(summary)}`:''}`} tone="warning"/>
       <KpiCard icon={UserX} label="Sin asignación" value={kpi(summary?.unassigned)} detail="Sin turnos publicados en los 56 días" tone="neutral"/>
@@ -136,20 +145,20 @@ export default function RecursoHumano(){
             </div><small className="cj-visually-hidden">De 0 a 10. Excluye a quien no tiene ID recibido.</small></fieldset>
             <Field label="Habilidades"><SearchableSelect ariaLabel="Habilidades" value={filters.skill} onChange={v=>setFilters(prev=>({...prev,skill:v,...(v?{}:{skillFrom:'',skillTo:''})}))} options={all(report?.options.skills)}/></Field>
             <fieldset className="cj-rh-range" disabled={!filters.skill} title={filters.skill?'De 0 a 5, de la habilidad elegida.':'Elija primero una habilidad.'}><legend className="cj-field__label">Nivel de habilidad</legend><div className="cj-rh-range__controls">
-              <TextInput label="Desde · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.1} placeholder="Desde" value={filters.skillFrom} onChange={e=>set('skillFrom',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
+              <TextInput label="Desde · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.001} placeholder="Desde" value={filters.skillFrom} onChange={e=>set('skillFrom',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
               <span className="cj-rh-range__sep" aria-hidden="true">–</span>
-              <TextInput label="Hasta · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.1} placeholder="Hasta" value={filters.skillTo} onChange={e=>set('skillTo',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
+              <TextInput label="Hasta · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.001} placeholder="Hasta" value={filters.skillTo} onChange={e=>set('skillTo',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
             </div><small className="cj-visually-hidden">{filters.skill?'De 0 a 5, de la habilidad elegida.':'Elija primero una habilidad.'}</small></fieldset>
-            <fieldset className="cj-rh-range" title="En años cumplidos. Excluye a quien no tiene fecha en RRHH."><legend className="cj-field__label">Rango de edad</legend><div className="cj-rh-range__controls">
-              <TextInput label="Desde · Rango de edad" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Desde" value={filters.ageFrom} onChange={e=>set('ageFrom',e.currentTarget.value)}/>
+            <fieldset className="cj-rh-range" title="De 0 a 99 años cumplidos. Excluye a quien no tiene fecha en RRHH."><legend className="cj-field__label">Rango de edad (años)</legend><div className="cj-rh-range__controls">
+              <TextInput label="Desde · Rango de edad" hideLabel type="number" inputMode="numeric" min={0} max={HR_AGE_MAX} step={1} placeholder="Desde" value={filters.ageFrom} onChange={e=>set('ageFrom',hrClamp(e.currentTarget.value,HR_AGE_MAX))}/>
               <span className="cj-rh-range__sep" aria-hidden="true">–</span>
-              <TextInput label="Hasta · Rango de edad" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Hasta" value={filters.ageTo} onChange={e=>set('ageTo',e.currentTarget.value)}/>
-            </div><small className="cj-visually-hidden">En años cumplidos. Excluye a quien no tiene fecha en RRHH.</small></fieldset>
-            <fieldset className="cj-rh-range" title="En años completos desde el ingreso. Excluye a quien no tiene fecha en RRHH."><legend className="cj-field__label">Rango de servicio</legend><div className="cj-rh-range__controls">
-              <TextInput label="Desde · Rango de servicio" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Desde" value={filters.serviceFrom} onChange={e=>set('serviceFrom',e.currentTarget.value)}/>
+              <TextInput label="Hasta · Rango de edad" hideLabel type="number" inputMode="numeric" min={0} max={HR_AGE_MAX} step={1} placeholder="Hasta" value={filters.ageTo} onChange={e=>set('ageTo',hrClamp(e.currentTarget.value,HR_AGE_MAX))}/>
+            </div><small className="cj-visually-hidden">De 0 a 99 años cumplidos. Excluye a quien no tiene fecha en RRHH.</small></fieldset>
+            <fieldset className="cj-rh-range" title="De 0 a 60 años completos desde el ingreso. Excluye a quien no tiene fecha en RRHH."><legend className="cj-field__label">Rango de servicio (años)</legend><div className="cj-rh-range__controls">
+              <TextInput label="Desde · Rango de servicio" hideLabel type="number" inputMode="numeric" min={0} max={HR_SERVICE_MAX} step={1} placeholder="Desde" value={filters.serviceFrom} onChange={e=>set('serviceFrom',hrClamp(e.currentTarget.value,HR_SERVICE_MAX))}/>
               <span className="cj-rh-range__sep" aria-hidden="true">–</span>
-              <TextInput label="Hasta · Rango de servicio" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Hasta" value={filters.serviceTo} onChange={e=>set('serviceTo',e.currentTarget.value)}/>
-            </div><small className="cj-visually-hidden">En años completos desde el ingreso. Excluye a quien no tiene fecha en RRHH.</small></fieldset>
+              <TextInput label="Hasta · Rango de servicio" hideLabel type="number" inputMode="numeric" min={0} max={HR_SERVICE_MAX} step={1} placeholder="Hasta" value={filters.serviceTo} onChange={e=>set('serviceTo',hrClamp(e.currentTarget.value,HR_SERVICE_MAX))}/>
+            </div><small className="cj-visually-hidden">De 0 a 60 años completos desde el ingreso. Excluye a quien no tiene fecha en RRHH.</small></fieldset>
           </div>
           <div className="cj-rh-filters cj-rh-filters--location">
             <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.companyId} onChange={v=>set('companyId',v)} options={all(report?.options.companies)}/></Field>
@@ -180,6 +189,7 @@ function PersonDetail({person:p,detail,loading,error,period,onClose,onRetry}:{pe
   const u=p.utilization,pct=u.p56.utilization,badge=hrUtilBadge(u),bar=Math.max(0,Math.min(pct??0,100));
   const h=(value:number|null|undefined)=>value==null?'—':hours(value);
   const sub=u.published;
+  const visibleSkills=hrVisibleSkills(p.skills);
   return <SidePanel id="cj-rh-person-detail" mode="modal" size="lg" title={p.name} description={`${p.role} · ${p.company}`} onClose={onClose}>
     <div className="cj-rh-detail" aria-busy={loading}>
       {loading&&<p role="status">Cargando ficha del colaborador…</p>}
@@ -209,7 +219,7 @@ function PersonDetail({person:p,detail,loading,error,period,onClose,onRetry}:{pe
         <Item label="Estado" value="Activo"/><Item label="Cédula" value={p.identificationNumber??absent}/><Item label="Correo corporativo" value={p.corporateEmail??absent}/><Item label="Celular" value={p.mobilePhone??absent}/><Item label="ID (Índice de Desempeño)" value={score(p.idScore)}/><Item label="Ciudades de asignación" value={p.cities.join(', ')||'Sin asignaciones en la semana'}/><Item label="Género" value={hrGenderLabel(p.genero)}/><Item label="Fecha de nacimiento" value={hrCivilDate(p.birthDate)}/><Item label="Edad" value={p.ageYears==null?absent:`${formatNumber(p.ageYears)} años`}/><Item label="Fecha de ingreso" value={hrCivilDate(p.employmentStartDate)}/><Item label="Rango de servicio" value={p.serviceDays==null?absent:`${formatNumber(p.serviceYears??0)} años completos (${formatNumber(p.serviceDays)} días totales)`}/><Item label="Transferencia pendiente" value={p.transferPending?'Sí':'No'}/>
       </dl></Section>
       <Section title="Permisos e indisponibilidades">{p.unavailability.length?<ul className="cj-rh-list">{p.unavailability.map((u,index)=><li key={index}>{u.reason||absenceLabel[u.type]||u.type} · {formatGuayaquilDateTime(new Date(u.startsAt))} a {formatGuayaquilDateTime(new Date(u.endsAt))}</li>)}</ul>:<p>Sin permisos activos en la semana.</p>}</Section>
-      <Section title="Habilidades (0–5)">{p.skills.length?<ul className="cj-rh-skills">{p.skills.map(s=><li key={s.code} className="cj-rh-skills__item"><span>{s.label}</span><strong>{score(s.level)}</strong></li>)}</ul>:<p>No se han recibido habilidades de este colaborador.</p>}</Section>
+      <Section title="Habilidades (0–5)"><p>{skillSourceText(p.skillsSource)}</p>{visibleSkills.length?<ul className="cj-rh-skills">{visibleSkills.map(s=><li key={s.code} className="cj-rh-skills__item"><span>{s.label}</span><strong>{formatSkillPh(s.level)}</strong></li>)}</ul>:<p>{p.skills.some(s=>s.level!=null)?'Sin habilidades con puntaje mayor a 0.':'No se han recibido puntajes de SMC para este colaborador.'}</p>}</Section>
       <Section title="Cursos realizados"><p>No disponibles en la fuente actual de RRHH.</p></Section>
       <Section title="Puntos y puestos donde ha trabajado">{detail?.history.length?<ul className="cj-rh-list">{detail.history.map((h,index)=><li key={index}>{h.post} · {formatGuayaquilDateTime(new Date(h.startsAt))} a {formatGuayaquilDateTime(new Date(h.endsAt))}</li>)}</ul>:!loading&&!error&&<p>Sin asignaciones publicadas anteriores en su alcance.</p>}</Section>
     </div>

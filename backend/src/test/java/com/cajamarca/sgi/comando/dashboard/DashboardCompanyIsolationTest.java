@@ -25,6 +25,8 @@ class DashboardCompanyIsolationTest {
     final UUID conversation = UUID.randomUUID();
     final UUID panic = UUID.randomUUID(), ownPanic = UUID.randomUUID();
     final UUID humanPlan = UUID.randomUUID();
+    /** Inicio del historial de incidentes críticos antes de esta prueba; se restaura al terminar (la base de prueba es compartida). */
+    Object historyFromBeforeTest;
     final List<UUID> humanShifts = new ArrayList<>();
     final List<UUID> criticalReports = new ArrayList<>(), criticalNotifications = new ArrayList<>(), criticalPanics = new ArrayList<>();
     final UUID own = UUID.randomUUID(), ownPoint = UUID.randomUUID(), ownPost = UUID.randomUUID();
@@ -37,6 +39,14 @@ class DashboardCompanyIsolationTest {
 
     @BeforeEach void fixture() {
         UUID country = tenant.instanceCountryId();
+        // Las ventanas de estas pruebas son de 2001: el historial debe empezar antes, o el dashboard responde "no disponible".
+        QuarkusTransaction.requiringNew().run(() -> {
+            List<?> rows = em.createNativeQuery("select history_from from dashboard_critical_history_coverage where instance_country_id=:t")
+                .setParameter("t", country).getResultList();
+            historyFromBeforeTest = rows.isEmpty() ? null : rows.getFirst();
+            insert("update dashboard_critical_history_coverage set history_from=?1 where instance_country_id=?2",
+                java.sql.Timestamp.from(Instant.parse("2000-01-01T00:00:00Z")), country);
+        });
         QuarkusTransaction.requiringNew().run(() -> {
             insert("insert into territory_zone(id,instance_country_id,code,name,status,created_at,updated_at) values(?1,?2,?3,?3,'ACTIVE',now(),now())", zone,country,"ISO-Z-"+suffix);
             insert("insert into territory_region(id,instance_country_id,zone_id,code,name,status,created_at,updated_at) values(?1,?2,?3,?4,?4,'ACTIVE',now(),now())", region,country,zone,"ISO-R-"+suffix);
@@ -71,17 +81,21 @@ class DashboardCompanyIsolationTest {
 
     @AfterEach void cleanup() {
         QuarkusTransaction.requiringNew().run(() -> {
+            // Notificaciones creadas por las pruebas sobre los puestos del caso (p. ej. el incidente abierto de TPR):
+            // deben salir antes de borrar los puestos que referencian.
+            insert("delete from incident_notification where post_id in (?1,?2)",post,ownPost);
             for(UUID id:criticalNotifications)insert("delete from incident_notification where id=?1",id);
             for(UUID id:criticalReports)insert("delete from operator_operational_report where id=?1",id);
             for(UUID id:criticalPanics)insert("delete from operator_panic_alarm where id=?1",id);
             insert("delete from reporting_coverage_event where company_id in (?1,?2)",own,peer);
             insert("delete from operator_panic_alarm where id in (?1,?2)",panic,ownPanic);
             insert("delete from relief_event where post_id=?1",ownPost);
+            // Antes de las asignaciones: la evidencia de supervisión referencia una de ellas (clave foránea).
+            if(supervisionEvaluationId!=null)insert("delete from supervisor_evaluation where id=?1",supervisionEvaluationId);
+            if(supervisionEvidenceId!=null)insert("delete from evidence_object where id=?1",supervisionEvidenceId);
             insert("delete from operational_assignment where assignment_plan_id=?1",humanPlan);
             for(UUID shift:humanShifts)insert("delete from shift_occurrence where id=?1",shift);
             insert("delete from assignment_plan where id=?1",humanPlan);
-            if(supervisionEvaluationId!=null)insert("delete from supervisor_evaluation where id=?1",supervisionEvaluationId);
-            if(supervisionEvidenceId!=null)insert("delete from evidence_object where id=?1",supervisionEvidenceId);
             if(supervisionRoutePointId!=null)insert("delete from supervision_route_point where id=?1",supervisionRoutePointId);
             if(supervisionRouteId!=null)insert("delete from supervision_route where id=?1",supervisionRouteId);
             if(coordinationPostId!=null)insert("delete from coordination_post where id=?1",coordinationPostId);
@@ -104,6 +118,9 @@ class DashboardCompanyIsolationTest {
                 insert("delete from app_user where username=?1",user);
             }
         });
+        if (historyFromBeforeTest != null) QuarkusTransaction.requiringNew().run(() ->
+            insert("update dashboard_critical_history_coverage set history_from=?1 where instance_country_id=?2",
+                historyFromBeforeTest, tenant.instanceCountryId()));
     }
 
     private void insert(String sql,Object... parameters) {
@@ -149,6 +166,19 @@ class DashboardCompanyIsolationTest {
         QuarkusTransaction.requiringNew().run(()->insert("update post set fhe=4.5 where id=?1",ownPost));
         as(coordinator).get("/api/dashboard/human-factor").then().statusCode(200)
             .body("requiredPersonnel",is(4.5f)).body("assignedPersonnel",is(5)).body("balance",is(0.5f));
+        // Tabla por persona: mismo conjunto que la tarjeta. Un trabajando, cuatro asignados (propia compañía, sin el de la compañía par).
+        as(coordinator).get("/api/dashboard/human-factor/personnel").then().statusCode(200)
+            .body("available",is(true)).body("items.size()",is(5))
+            .body("items.findAll{it.status=='WORKING'}.size()",is(1)).body("items.findAll{it.status=='ASSIGNED'}.size()",is(4));
+        as(assistant).queryParam("clientId",client).get("/api/dashboard/human-factor/personnel").then().statusCode(200)
+            .body("available",is(false)).body("items.size()",is(0));
+        // Tabla: mismo personal que la lista, con nombre y estado de cada persona.
+        as(coordinator).get("/api/dashboard/human-factor/table").then().statusCode(200)
+            .body("available",is(true)).body("items.size()",is(5))
+            .body("items.findAll{it.status=='WORKING'}.size()",is(1)).body("items.findAll{it.status=='ASSIGNED'}.size()",is(4))
+            .body("items.every{it.name=='Human factor test'}",is(true));
+        as(assistant).queryParam("clientId",client).get("/api/dashboard/human-factor/table").then().statusCode(200)
+            .body("available",is(false)).body("items.size()",is(0));
     }
 
     private void humanEmployee(UUID employee,UUID company,String role,String status) {
@@ -159,31 +189,54 @@ class DashboardCompanyIsolationTest {
         QuarkusTransaction.requiringNew().run(()->{
             insert("update point set company_id=?1 where id=?2",own,point);
             insert("update post set tier='IV' where id=?1",post);
+            configureOperationalStatus();
             insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','DRAFT',now(),now())",humanPlan,tenant.instanceCountryId(),own);
             scoredAssignment(ownPost,6.5,100);
             scoredAssignment(post,9.5,100);
         });
+        // Los puestos sin relevo siguen en el denominador y no son incumplimiento.
         suitabilityRequest().then().statusCode(200)
-            .body("pointsMeetingIdMinimum",is(2)).body("idEvaluatedPoints",is(2)).body("idCoveragePct",is(100f))
-            .body("pointsWithFullCompatibility",is(2)).body("icEvaluatedPoints",is(2)).body("icCoveragePct",is(100f));
-        // A second assignment below the minimum makes this point fail, even if its other assignment passes.
-        QuarkusTransaction.requiringNew().run(()->scoredAssignment(ownPost,6.4,100));
+            .body("pointsBelowIdMinimum",is(0)).body("pointsMeetingIdMinimum",is(2)).body("idEvaluatedPoints",is(2)).body("idCoveragePct",is(100f));
+        // Un agente que efectivamente cubrió con ID 6,4 (bajo el mínimo de TIER I) hace que ese puesto sea insuficiente.
+        QuarkusTransaction.requiringNew().run(()->insert("insert into relief_event(id,instance_country_id,post_id,incoming_employee_id,incoming_id_score,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,6.4,'PENDIENTE','2001-01-02 05:00:00+00','2001-01-02 05:05:00+00',now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,UUID.randomUUID()));
         suitabilityRequest().then().statusCode(200)
-            .body("pointsMeetingIdMinimum",is(1)).body("idEvaluatedPoints",is(2)).body("idCoveragePct",is(50f))
-            .body("icCoveragePct",is(100f));
-        QuarkusTransaction.requiringNew().run(()->insert("update operational_assignment set compatibility_index=99.9 where shift_occurrence_id in (select id from shift_occurrence where post_id=?1)",post));
-        suitabilityRequest().then().statusCode(200).body("idCoveragePct",is(50f))
-            .body("pointsWithFullCompatibility",is(1)).body("icCoveragePct",is(50f));
-        QuarkusTransaction.requiringNew().run(()->insert("update operational_assignment set id_score=0,compatibility_index=0 where assignment_plan_id=?1",humanPlan));
-        suitabilityRequest().then().statusCode(200).body("idCoveragePct",is(0f)).body("icCoveragePct",is(0f));
-        QuarkusTransaction.requiringNew().run(()->insert("update operational_assignment set id_score=null,compatibility_index=null where assignment_plan_id=?1",humanPlan));
-        suitabilityRequest().then().statusCode(200).body("idEvaluatedPoints",is(0)).body("idCoveragePct",nullValue())
-            .body("icEvaluatedPoints",is(0)).body("icCoveragePct",nullValue());
+            .body("pointsBelowIdMinimum",is(1)).body("idEvaluatedPoints",is(2)).body("idCoveragePct",is(50f));
+        // Un relevo sin ID evaluable no es incumplimiento.
+        QuarkusTransaction.requiringNew().run(()->insert("update relief_event set incoming_id_score=null where post_id=?1",ownPost));
+        suitabilityRequest().then().statusCode(200).body("pointsBelowIdMinimum",is(0)).body("idCoveragePct",is(100f));
+    }
+
+    /** IC del relevo (Word, pregunta 03: habilidades vigentes al momento del relevo): el índice guardado al ejecutar el
+     * relevo, con las habilidades del agente que entró, reemplaza al de la asignación. Sin valor guardado (relevos
+     * anteriores) cuenta como 0, es decir, insuficiente. */
+    @Test void suitabilityUsesIncomingCompatibilityAtReliefTimeAndTreatsMissingValueAsZero() {
+        UUID incoming = UUID.randomUUID();
+        UUID shift = UUID.randomUUID(); humanShifts.add(shift);
+        QuarkusTransaction.requiringNew().run(()->{
+            insert("update point set company_id=?1 where id=?2",own,ownPoint);
+            configureOperationalStatus();
+            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+            insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,'2001-01-02 05:00:00+00','2001-01-02 17:00:00+00',true,now(),now())",shift,tenant.instanceCountryId(),ownPost);
+            insert("insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,id_score,compatibility_index,status,created_at,updated_at) values(?1,?2,?3,?4,?5,9.5,100,'ASSIGNED',now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),humanPlan,shift,incoming);
+            insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,incoming_employee_id,incoming_id_score,incoming_compatibility_index,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,?5,9.5,80,'PENDIENTE','2001-01-02 05:00:00+00','2001-01-02 05:05:00+00',now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,shift,incoming);
+        });
+        suitabilityRequest().then().statusCode(200)
+            .body("icEvaluatedPoints",is(1)).body("pointsWithFullCompatibility",is(0)).body("icCoveragePct",is(0f));
+        // Sin IC guardado en el relevo no se usa el de la asignación: cuenta como 0 (insuficiente).
+        QuarkusTransaction.requiringNew().run(()->insert("update relief_event set incoming_compatibility_index=null where shift_occurrence_id=?1",shift));
+        suitabilityRequest().then().statusCode(200)
+            .body("icEvaluatedPoints",is(1)).body("pointsWithFullCompatibility",is(0)).body("icCoveragePct",is(0f));
     }
 
     private io.restassured.response.Response suitabilityRequest() {
         return as(coordinator).queryParam("weekStart","2001-01-01").queryParam("companyId",own)
             .queryParam("clientId",client).get("/api/dashboard/suitability");
+    }
+
+    /** Puestos sin cobertura y su población exigen servicio y puesto activos y configurados (y punto sin asignación pendiente). */
+    private void configureOperationalStatus() {
+        insert("update service set commercial_status='ACTIVE',config_status='CONFIGURED' where id=?1",service);
+        insert("update post set commercial_status='ACTIVE',config_status='CONFIGURED' where id in (?1,?2)",ownPost,post);
     }
 
     private void scoredAssignment(UUID targetPost,double id,double ic) {
@@ -205,13 +258,20 @@ class DashboardCompanyIsolationTest {
             coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(missing[0],missing[1],null,start,null,null,false,"PROGRAMMED","scheduled-"+suffix,null));
         });
         as(coordinator).queryParam("weekStart","2001-01-01").get("/api/dashboard/missed-reliefs").then().statusCode(200).body("missedShifts",is(1));
-        as(coordinator).queryParam("weekStart","2001-01-01").get("/api/dashboard/metrics").then().statusCode(200).body("lateReliefs",is(1));
+        // Relevo ejecutado a T+3 h: fuera de la regla de tardío (T-10 a T+120). Cuenta como no realizado (missedShifts), no como tardío.
+        as(coordinator).queryParam("weekStart","2001-01-01").get("/api/dashboard/metrics").then().statusCode(200).body("lateReliefs",is(0));
         absenceRequest("2001-01-01").then().statusCode(200).body("confirmedAbsences",is(0));
         QuarkusTransaction.requiringNew().run(()->{
-            coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(missing[0],missing[1],start.plusSeconds(600),start,null,null,false,"INCIDENT_NOTIFICATION","confirmed-"+suffix,null));
+            // Regla vigente (14/12/2026): la inasistencia se confirma con un incidente FINALIZADO de Consola sobre el turno,
+            // con el agente ausente en collaboratorIds. La evidencia de cobertura sola ya no la confirma.
+            insert("update incident_notification set status='FINALIZED',post_id=?1,payload_json=?2 where id=?3",ownPost,confirmedAbsencePayload(missing[0],missing[1]),incident);
+            coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(missing[0],missing[1],start.plusSeconds(600),start,null,null,false,"INCIDENT_NOTIFICATION",incident.toString(),null));
             coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(missing[0],missing[1],start.plusSeconds(600),start,null,null,false,"APPROVED_SOURCE","duplicate-"+suffix,null));
+            // Un segundo incidente sobre el mismo turno y agente no duplica la inasistencia.
+            confirmedAbsenceNotification(own,ownPoint,ownPost,missing[0],missing[1]);
             UUID[] foreign=absenceAssignment(post,start,end);
             coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(foreign[0],foreign[1],start.plusSeconds(600),start,null,null,false,"APPROVED_SOURCE","foreign-"+suffix,null));
+            confirmedAbsenceNotification(peer,point,post,foreign[0],foreign[1]);
         });
         absenceRequest("2001-01-01").then().statusCode(200).body("confirmedAbsences",is(1));
         as(president).queryParam("weekStart","2001-01-01").queryParam("companyId",peer).get("/api/dashboard/confirmed-absences").then().statusCode(200).body("confirmedAbsences",is(1));
@@ -224,15 +284,67 @@ class DashboardCompanyIsolationTest {
             Instant now=Instant.now();
             UUID[] ongoing=absenceAssignment(ownPost,now.minusSeconds(1800),now.plusSeconds(7200));
             coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(ongoing[0],ongoing[1],now.minusSeconds(600),now.minusSeconds(1800),null,null,false,"INCIDENT_NOTIFICATION","ongoing-"+suffix,null));
+            confirmedAbsenceNotification(own,ownPoint,ownPost,ongoing[0],ongoing[1]);
         });
         absenceRequest("2001-01-01").then().statusCode(200).body("confirmedAbsences",is(1));
         absenceRequest(null).then().statusCode(200).body("confirmedAbsences",is(1));
+    }
+
+    /** Contenido del incidente de Consola que confirma una inasistencia efectiva: turno objetivo y agente ausente (el asignado). */
+    private String confirmedAbsencePayload(UUID shift,UUID assignment) {
+        Object employee=em.createNativeQuery("select employee_id from operational_assignment where id=?1").setParameter(1,assignment).getSingleResult();
+        return "{\"incidentType\":\"Inasistencia efectiva\",\"absenceMode\":\"EFFECTIVE\",\"targetShiftId\":\""+shift+"\",\"collaboratorIds\":[\""+employee+"\"]}";
+    }
+
+    /** Incidente FINALIZADO de inasistencia efectiva. La limpieza lo borra por puesto (post u ownPost). */
+    private UUID confirmedAbsenceNotification(UUID company,UUID targetPoint,UUID targetPost,UUID shift,UUID assignment) {
+        UUID id=UUID.randomUUID();
+        insert("insert into incident_notification(id,instance_country_id,code,status,company_id,point_id,post_id,created_by,updated_by,payload_json,created_at,updated_at) values(?1,?2,?3,'FINALIZED',?4,?5,?6,'test','test',?7,now(),now())",
+            id,tenant.instanceCountryId(),"ABS-"+id.toString().substring(0,8),company,targetPoint,targetPost,confirmedAbsencePayload(shift,assignment));
+        return id;
     }
 
     private io.restassured.response.Response absenceRequest(String week) {
         var request=as(coordinator).queryParam("companyId",own).queryParam("clientId",client);
         if(week!=null)request.queryParam("weekStart",week);
         return request.get("/api/dashboard/confirmed-absences");
+    }
+
+    /** TPR de faltos: se mide desde T-10 hasta la hora de ejecución del relevo del reemplazo. Un relevo a T-5 (a tiempo,
+     * antes del inicio) resuelve el falto con 5 minutos y no queda abierto. */
+    @Test void absenceTprMeasuresFromTMinus10ToAnEarlyReplacementRelief() {
+        Instant start = Instant.parse("2001-01-02T05:00:00Z");
+        UUID[] assignment = new UUID[2];
+        UUID relief = UUID.randomUUID();
+        QuarkusTransaction.requiringNew().run(()->{
+            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+            UUID[] shift = absenceAssignment(ownPost,start,start.plusSeconds(12*3600));
+            assignment[0] = shift[0]; assignment[1] = shift[1];
+            insert("update incident_notification set company_id=?1,point_id=?2,post_id=?3,status='FINALIZED',payload_json=?4 where id=?5",own,ownPoint,ownPost,
+                "{\"incidentType\":\"Inasistencia efectiva\",\"absenceMode\":\"EFFECTIVE\",\"targetShiftId\":\""+shift[0]+"\"}",incident);
+            coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(shift[0],shift[1],start,start,null,null,false,"INCIDENT_NOTIFICATION",incident.toString(),null));
+            insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,incoming_employee_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,?5,'PENDIENTE',?6,?7,now(),now())",relief,tenant.instanceCountryId(),ownPost,shift[0],UUID.randomUUID(),start,start.minusSeconds(5*60));
+        });
+        QuarkusTransaction.requiringNew().run(()->coverageEvidence.closeByRelief(assignment[0],relief,start.minusSeconds(5*60)));
+        absenceRequest("2001-01-01").then().statusCode(200)
+            .body("tprMinutes",is(5.0f)).body("resolvedCases",is(1)).body("openCases",is(0));
+    }
+
+    /** TPR de faltos incluyendo abiertos: un falto sin relevo cuenta desde T-10 hasta el fin de la ventana (lunes 22/01 00:00 Guayaquil). */
+    @Test void absenceTprIncludesOpenCasesUpToTheEndOfTheWindow() {
+        Instant start = Instant.parse("2001-01-16T05:00:00Z");
+        UUID openIncident = UUID.randomUUID();
+        QuarkusTransaction.requiringNew().run(()->{
+            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-15','PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+            UUID[] shift = absenceAssignment(ownPost,start,start.plusSeconds(12*3600));
+            insert("insert into incident_notification(id,instance_country_id,code,status,company_id,point_id,post_id,created_by,updated_by,payload_json,created_at,updated_at) values(?1,?2,?3,'FINALIZED',?4,?5,?6,'test','test',?7,now(),now())",
+                openIncident,tenant.instanceCountryId(),"OPEN-"+openIncident.toString().substring(0,8),own,ownPoint,ownPost,
+                "{\"incidentType\":\"Inasistencia efectiva\",\"absenceMode\":\"EFFECTIVE\",\"targetShiftId\":\""+shift[0]+"\"}");
+            coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(shift[0],shift[1],start,start,null,null,false,"INCIDENT_NOTIFICATION",openIncident.toString(),null));
+        });
+        // T = 16/01 05:00Z, T-10 = 04:50Z; fin de la ventana = 22/01 05:00Z (00:00 de Guayaquil). Diferencia: 8.650 min.
+        absenceRequest("2001-01-15").then().statusCode(200)
+            .body("tprMinutes",is(8650.0f)).body("resolvedCases",is(0)).body("openCases",is(1));
     }
 
     private UUID[] absenceAssignment(UUID targetPost,Instant start,Instant end) {
@@ -242,6 +354,9 @@ class DashboardCompanyIsolationTest {
         return new UUID[]{shift,assignment};
     }
 
+    /** Regla documentada (DASHBOARD_INDICADORES, «Incidentes críticos abiertos»): reportados = saldo abierto al inicio del
+     * período + casos nuevos del período; abiertos = los de ese conjunto que siguen abiertos al corte. Cuentan pánicos y
+     * reportes INCIDENT con severidad CRITICAL o HIGH. Un borrador no cuenta (V262, decisión del usuario 26/12/2026). */
     @Test void criticalCasesIncludeActivePanicsAndDeduplicateLinkedReportsWithoutRevivingClosedCases() {
         UUID[] linked=new UUID[1], acknowledged=new UUID[1];
         QuarkusTransaction.requiringNew().run(()->{
@@ -258,16 +373,21 @@ class DashboardCompanyIsolationTest {
             criticalNotification(null,"FINALIZED","CRITICAL");
             criticalNotification(null,"DRAFT","CRITICAL");
             criticalNotification(null,"FINALIZED","HIGH");
-            criticalReport(point,post,"INCIDENT","CRITICAL","PENDING");
+            // Compañía par: reporte crítico de hoy, para que entre en su período actual.
+            criticalReport(point,post,"INCIDENT","CRITICAL","PENDING",Instant.now());
             acknowledged[0]=criticalPanic("ACKNOWLEDGED",false,false);
             criticalPanic("RESOLVED",true,false);
             criticalPanic("NEW",true,false);
             criticalPanic("NEW",false,true);
         });
-        // Old unresolved cases remain visible, regardless of the selected historical week.
+        // Semana 2001 (cuando ocurrieron los casos). Reportados = 10: 5 reportes INCIDENT (CRITICAL o HIGH, abiertos o cerrados)
+        // + 2 notificaciones sin reporte vinculado (FINALIZED CRITICAL y FINALIZED HIGH) + 3 pánicos. No cuentan el borrador,
+        // el hallazgo, las notificaciones vinculadas a un reporte, el pánico futuro ni el pánico propio de hoy (otro período).
+        // Abiertos: 5 incidentes (PENDING, APPROVED, HIGH y las 2 notificaciones) y 1 pánico (ACKNOWLEDGED).
         for(String user:List.of(coordinator,assistant))
             as(user).queryParam("weekStart","2001-01-01").queryParam("clientId",client).get("/api/dashboard/critical-incidents")
-                .then().statusCode(200).body("activePanicAlarms",is(2)).body("unresolvedCriticalIncidents",is(3)).body("reportedCriticalIncidents",is(5));
+                .then().statusCode(200).body("activePanicAlarms",is(1)).body("unresolvedCriticalIncidents",is(5)).body("reportedCriticalIncidents",is(10));
+        // Compañía par, período actual: su pánico y su reporte crítico de hoy. Su notificación en borrador no cuenta.
         as(president).queryParam("companyId",peer).get("/api/dashboard/critical-incidents").then().statusCode(200)
             .body("activePanicAlarms",is(1)).body("unresolvedCriticalIncidents",is(1)).body("reportedCriticalIncidents",is(2));
         as(coordinator).queryParam("clientId",UUID.randomUUID()).get("/api/dashboard/critical-incidents").then().statusCode(200).body("reportedCriticalIncidents",is(0));
@@ -275,8 +395,9 @@ class DashboardCompanyIsolationTest {
             insert("update operator_operational_report set status='FINALIZED',routing_status='FINALIZED' where id=?1",linked[0]);
             insert("update operator_panic_alarm set status='RESOLVED',resolved_at=now() where id=?1",acknowledged[0]);
         });
-        as(coordinator).get("/api/dashboard/critical-incidents").then().statusCode(200)
-            .body("activePanicAlarms",is(1)).body("unresolvedCriticalIncidents",is(2)).body("reportedCriticalIncidents",is(3));
+        // Cerrar un caso lo saca de abiertos, no de reportados: siguen 10 reportados, con 4 incidentes abiertos y ningún pánico.
+        as(coordinator).queryParam("weekStart","2001-01-01").get("/api/dashboard/critical-incidents").then().statusCode(200)
+            .body("activePanicAlarms",is(0)).body("unresolvedCriticalIncidents",is(4)).body("reportedCriticalIncidents",is(10));
     }
 
     private UUID criticalReport(UUID targetPoint,UUID targetPost,String type,String severity,String status) {
@@ -305,12 +426,13 @@ class DashboardCompanyIsolationTest {
     @Test void shiftSelectionFiltersCoverageScoresReliefsAndKeepsCompanyScope() {
         Instant day=Instant.parse("2001-01-02T12:00:00Z"), night=Instant.parse("2001-01-03T00:00:00Z");
         QuarkusTransaction.requiringNew().run(()->{
+            configureOperationalStatus();
             insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','DRAFT',now(),now())",humanPlan,tenant.instanceCountryId(),own);
             UUID[] daytime=absenceAssignment(ownPost,day,day.plusSeconds(3600));
             UUID[] nighttime=absenceAssignment(ownPost,night,night.plusSeconds(3600));
             insert("update operational_assignment set id_score=6.5,compatibility_index=100 where id=?1",daytime[1]);
             insert("update operational_assignment set id_score=5,compatibility_index=50 where id=?1",nighttime[1]);
-            insert("insert into relief_event(id,instance_country_id,post_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,'PENDIENTE',?4,?5,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,night,night.plusSeconds(10801));
+            insert("insert into relief_event(id,instance_country_id,post_id,incoming_employee_id,incoming_id_score,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,5,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,UUID.randomUUID(),night,night.plusSeconds(10801));
         });
         for(String start:List.of(day.toString(),night.toString())) {
             boolean daytime=start.equals(day.toString());
@@ -321,7 +443,7 @@ class DashboardCompanyIsolationTest {
                 .get("/api/dashboard/suitability").then().statusCode(200).body("idEvaluatedPoints",is(1))
                 .body("idCoveragePct",is(daytime?100f:0f));
             as(coordinator).queryParam("weekStart","2001-01-01").queryParam("view","shift").queryParam("shiftStart",start)
-                .get("/api/dashboard/metrics").then().statusCode(200).body("lateReliefs",is(daytime?0:1));
+                .get("/api/dashboard/metrics").then().statusCode(200).body("lateReliefs",is(0)); // Ningún relevo está dentro de T-10 a T+120.
             for(String endpoint:List.of("consignment-compliance","supervision-route-compliance","confirmed-absences","personnel-rotation"))
                 as(coordinator).queryParam("weekStart","2001-01-01").queryParam("view","shift").queryParam("shiftStart",start)
                     .get("/api/dashboard/"+endpoint).then().statusCode(200);
@@ -335,67 +457,107 @@ class DashboardCompanyIsolationTest {
             .get("/api/dashboard/operational-coverage").then().statusCode(400);
     }
 
-    /** Documento de Gerencia, QA01 (KPI01): una ejecución exactamente en T+120 sigue cubriendo el
-     * turno; un segundo después (T+120+1s) ya no lo cubre. */
-    @Test void operationalCoverageRequiresReliefWithinT59ToT120Window() {
+    /** QA01 (KPI01), criterio de la Consola (decisión del usuario, 23/12/2026): una ejecución en T+120+1s, antes
+     * del corte, cubre el turno y lo saca del conteo de sin cobertura. */
+    @Test void operationalCoverageCountsALateReliefAfterTPlus120AsCovered() {
         Instant now = Instant.now();
         Instant shiftStart = now.minusSeconds(3*3600);
         UUID shiftOnTime=UUID.randomUUID(), shiftLate=UUID.randomUUID();
         humanShifts.add(shiftOnTime); humanShifts.add(shiftLate);
         QuarkusTransaction.requiringNew().run(()->{
+            configureOperationalStatus();
             insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,?4,?5,true,now(),now())",shiftOnTime,tenant.instanceCountryId(),ownPost,shiftStart,shiftStart.plusSeconds(3600));
             insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,?4,?5,true,now(),now())",shiftLate,tenant.instanceCountryId(),ownPost,shiftStart,shiftStart.plusSeconds(3600));
             insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,shiftOnTime,shiftStart,shiftStart.plusSeconds(120*60));
             insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,shiftLate,shiftStart,shiftStart.plusSeconds(120*60+1));
         });
         as(coordinator).get("/api/dashboard/operational-coverage").then().statusCode(200)
-            .body("evaluatedShifts",is(2)).body("uncoveredShifts",is(1));
+            .body("evaluatedShifts",is(2)).body("uncoveredShifts",is(0));
     }
 
-    /** Documento de Gerencia, QA05 (KPI05, criterio PROVISIONAL de Sistemas): 2 relevos puntuales y
-     * 2 pendientes tardíos sobre 4 exigibles dan 50%; un pendiente tardío más sube a 60%. */
-    @Test void lateReliefCountsPendingAndExecutedLateThenRisesWithOneMorePending() {
-        Instant now = Instant.now();
+    /** Respuesta de Gerencia (Rubén, pregunta 05): tardío = relevo ejecutado después de T-10 y hasta T+120.
+     * El denominador son todos los exigibles al corte. 4 exigibles con 2 ejecutados tarde y 2 pendientes = 50%. */
+    @Test void lateReliefCountsOnlyExecutedLateReliefsOverAllDueReliefs() {
+        Instant t = Instant.now().minusSeconds(15*60);
         QuarkusTransaction.requiringNew().run(()->{
-            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,date_trunc('week',now() at time zone 'America/Guayaquil')::date,'PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
-            eligibleShift(now.minusSeconds(3*3600),true);
-            eligibleShift(now.minusSeconds(3*3600+300),true);
-            eligibleShift(now.minusSeconds(900),false);
-            eligibleShift(now.minusSeconds(1200),false);
+            publishedKpi05Plan();
+            eligibleShift(t,t.plusSeconds(5*60));
+            eligibleShift(t,t.plusSeconds(6*60));
+            eligibleShift(t,null);
+            eligibleShift(t,null);
         });
         as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
             .body("requiredReliefs",is(4)).body("lateReliefs",is(2)).body("lateReliefPct",is(50.0f));
-        QuarkusTransaction.requiringNew().run(()->eligibleShift(now.minusSeconds(1500),false));
-        as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
-            .body("requiredReliefs",is(5)).body("lateReliefs",is(3)).body("lateReliefPct",is(60.0f));
     }
 
-    /** Documento de Gerencia, QA05 variante: el mismo turno extra, pero puntual en vez de tardío,
-     * baja el porcentaje a 40% en vez de subirlo a 60%. */
-    @Test void lateReliefPctIsLowerWhenTheExtraShiftIsPunctualInstead() {
-        Instant now = Instant.now();
+    /** Respuesta de Gerencia: un pendiente que ya pasó T-10 y no se ejecuta no sube el porcentaje.
+     * 2 tardíos sobre 5 exigibles con un pendiente = 40%. */
+    @Test void pendingReliefDoesNotRaisePercentageUntilExecutedLate() {
+        Instant t = Instant.now().minusSeconds(15*60);
+        Instant t2 = Instant.now().minusSeconds(5*60);
         QuarkusTransaction.requiringNew().run(()->{
-            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,date_trunc('week',now() at time zone 'America/Guayaquil')::date,'PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
-            eligibleShift(now.minusSeconds(3*3600),true);
-            eligibleShift(now.minusSeconds(3*3600+300),true);
-            eligibleShift(now.minusSeconds(900),false);
-            eligibleShift(now.minusSeconds(1200),false);
-            eligibleShift(now.minusSeconds(3*3600+600),true);
+            publishedKpi05Plan();
+            eligibleShift(t,t.plusSeconds(5*60));
+            eligibleShift(t,t.plusSeconds(6*60));
+            eligibleShift(t,null);
+            eligibleShift(t,null);
+            eligibleShift(t2,null);
         });
         as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
             .body("requiredReliefs",is(5)).body("lateReliefs",is(2)).body("lateReliefPct",is(40.0f));
     }
 
-    /** Turno exigible para KPI05 sobre ownPost/humanPlan: si "punctual" es true agrega un relevo
-     * ejecutado en T-20min (dentro de [T-59,T-10]); si es false el turno queda sin relevo alguno,
-     * para ejercitar el caso "pendiente tardío" cuando el turno ya pasó T-10 (shiftStart en el pasado
-     * reciente) pero aún no llega a T+120. */
-    private void eligibleShift(Instant shiftStart, boolean punctual) {
+    /** Respuesta de Gerencia: el mismo relevo pendiente, al ejecutarse después de T-10, sube a 60%. */
+    @Test void extraReliefExecutedLateRaisesTheShareToSixtyPercent() {
+        Instant t = Instant.now().minusSeconds(15*60);
+        Instant t2 = Instant.now().minusSeconds(5*60);
+        QuarkusTransaction.requiringNew().run(()->{
+            publishedKpi05Plan();
+            eligibleShift(t,t.plusSeconds(5*60));
+            eligibleShift(t,t.plusSeconds(6*60));
+            eligibleShift(t,null);
+            eligibleShift(t,null);
+            eligibleShift(t2,t2.plusSeconds(60));
+        });
+        as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
+            .body("requiredReliefs",is(5)).body("lateReliefs",is(3)).body("lateReliefPct",is(60.0f));
+    }
+
+    /** Borde: un relevo ejecutado exactamente en T-10 es a tiempo, no tardío (igual que la Consola). */
+    @Test void reliefExecutedExactlyAtTMinus10IsOnTime() {
+        Instant t = Instant.now().minusSeconds(5*60);
+        QuarkusTransaction.requiringNew().run(()->{
+            publishedKpi05Plan();
+            eligibleShift(t,t.minusSeconds(10*60));
+        });
+        as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
+            .body("requiredReliefs",is(1)).body("lateReliefs",is(0));
+    }
+
+    /** Ventana: un relevo ejecutado después de T+120 no es tardío; queda como no realizado. */
+    @Test void reliefExecutedAfterTPlus120IsNotLate() {
+        Instant t = Instant.now().minusSeconds(130*60);
+        QuarkusTransaction.requiringNew().run(()->{
+            publishedKpi05Plan();
+            eligibleShift(t,Instant.now().minusSeconds(5*60));
+        });
+        as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
+            .body("requiredReliefs",is(1)).body("lateReliefs",is(0));
+    }
+
+    /** Plan publicado de la semana actual para KPI05 (compañía de la prueba). */
+    private void publishedKpi05Plan() {
+        insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,date_trunc('week',now() at time zone 'America/Guayaquil')::date,'PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+    }
+
+    /** Turno exigible para KPI05 sobre ownPost/humanPlan. executedAt null = relevo pendiente (sin ejecutar);
+     * si no, se registra el relevo ejecutado en esa hora. */
+    private void eligibleShift(Instant shiftStart, Instant executedAt) {
         UUID shift=UUID.randomUUID(); humanShifts.add(shift);
         UUID assignment=UUID.randomUUID();
         insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,?4,?5,true,now(),now())",shift,tenant.instanceCountryId(),ownPost,shiftStart,shiftStart.plusSeconds(12*3600));
         insert("insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,status,created_at,updated_at) values(?1,?2,?3,?4,?5,'ASSIGNED',now(),now())",assignment,tenant.instanceCountryId(),humanPlan,shift,UUID.randomUUID());
-        if (punctual) insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,shift,shiftStart,shiftStart.minusSeconds(1200));
+        if (executedAt != null) insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,shift,shiftStart,executedAt);
     }
 
     /** Documento de Gerencia, KPI08 regla 5 (criterio PROVISIONAL de Sistemas): en vista semana, el
@@ -457,7 +619,7 @@ class DashboardCompanyIsolationTest {
         });
         as(coordinator).queryParam("weekStart","2001-01-01").get("/api/dashboard/late-relief-histogram").then().statusCode(200)
             .body("from0to10",is(2)).body("from10to20",is(2)).body("from20to30",is(2)).body("from30to60",is(2)).body("over60",is(1))
-            .body("total",is(9)).body("tprMinutes",closeTo(271.0/9,0.01));
+            .body("total",is(9)).body("tprMinutes",both(greaterThan(30.11f)).and(lessThan(30.12f)));
     }
 
     private void lateReliefShift(Instant shiftStart, int delayMinutes) {
@@ -499,8 +661,11 @@ class DashboardCompanyIsolationTest {
                 Object implicit = as(user).get("/api/dashboard/" + metric).then().statusCode(200).extract().as(Object.class);
                 Object explicit = as(user).queryParam("companyId", own).get("/api/dashboard/" + metric)
                     .then().statusCode(200).extract().as(Object.class);
-                if (implicit instanceof Map<?, ?> map) map.remove("calculatedAt");
-                if (explicit instanceof Map<?, ?> map) map.remove("calculatedAt");
+                // Marcas de tiempo de la propia petición (cambian entre dos llamadas): no son parte del alcance.
+                for (String clock : List.of("calculatedAt", "cutoff", "previousCutoff")) {
+                    if (implicit instanceof Map<?, ?> map) map.remove(clock);
+                    if (explicit instanceof Map<?, ?> map) map.remove(clock);
+                }
                 assertEquals(explicit, implicit, user + ": unfiltered " + metric + " must use only the assigned company");
             }
         }

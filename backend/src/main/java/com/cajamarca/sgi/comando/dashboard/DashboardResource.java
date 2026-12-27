@@ -3,6 +3,12 @@ package com.cajamarca.sgi.comando.dashboard;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.cajamarca.sgi.comando.assignments.AssignmentRolePolicy;
+import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
+import com.cajamarca.sgi.comando.assignments.EmployeeUnavailabilitySnapshot;
+import com.cajamarca.sgi.comando.companies.Company;
+import com.cajamarca.sgi.comando.rrhh.ShiftUtilization;
+import com.cajamarca.sgi.comando.rrhh.UtilizationCutStore;
+import com.cajamarca.sgi.comando.rrhh.UtilizationLevels;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -15,6 +21,7 @@ import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,6 +40,7 @@ public class DashboardResource {
     @Inject EntityManager em;
     @Inject AssignmentRolePolicy rolePolicy;
     @Inject CriticalIncidentHistory criticalHistory;
+    @Inject UtilizationCutStore cuts;
     @BeanParam DashboardSelection selection = new DashboardSelection();
     private static final Duration COVERAGE_CACHE_TTL = Duration.ofSeconds(20);
     private final Map<String, CachedCoverage> coverageCache = new ConcurrentHashMap<>();
@@ -66,7 +74,149 @@ public class DashboardResource {
             return new HumanFactor(window.to(), historicalFhe, workforce.workingPersonnel(), workforce.assignedPersonnel(),
                 BigDecimal.valueOf(workforce.assignedPersonnel()).subtract(historicalFhe), true);
         }
-        String sql = """
+        String sql = liveWorkforceCtes(clientId != null) + """
+            select (select personnel from required),(select count(*) from working),(select count(*) from available)
+            """;
+        NativeQuery<?> query = em.createNativeQuery(sql).unwrap(NativeQuery.class);
+        query.setParameter("tenant", tenant.instanceCountryId());
+        query.setParameterList("companies", allowed);
+        query.setParameterList("roles", rolePolicy.humanFactorNareRoleCodes());
+        query.setParameter("now", now);
+        if (clientId != null) query.setParameter("client", clientId);
+        Object[] counts = (Object[]) query.getSingleResult();
+        BigDecimal liveRequired = (BigDecimal)counts[0];
+        long working = ((Number)counts[1]).longValue(), assigned = ((Number)counts[2]).longValue();
+        return new HumanFactor(now, liveRequired, working, assigned,
+            BigDecimal.valueOf(assigned).subtract(liveRequired), true);
+    }
+
+    public record FactorPerson(String employeeId, String status, String post) {}
+    public record FactorPersonnel(Instant calculatedAt, boolean available, List<FactorPerson> items) {}
+
+    /** Personal de la tarjeta Factor hombre, en vivo, con su estado: TRABAJANDO, EXCLUIDO (indisponible) o ASIGNADO. */
+    @GET @Path("/human-factor/personnel")
+    public FactorPersonnel humanFactorPersonnel(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
+        Instant now = Instant.now();
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
+        if (clientId != null) return new FactorPersonnel(now, false, List.of());
+        if (allowed.isEmpty()) return new FactorPersonnel(now, true, List.of());
+        return new FactorPersonnel(now, true, factorPeople(now, allowed));
+    }
+
+    /** Personas de la tarjeta Factor hombre en vivo, con su estado. Las usan la tarjeta y la tabla (mismo conjunto). */
+    List<FactorPerson> factorPeople(Instant now, Set<UUID> allowed) {
+        String sql = liveWorkforceCtes(false) + """
+            , working_posts as (
+                select wr.employee_id,min(po.name) as post_name
+                from working_rows wr
+                join post po on po.id=wr.post_id and po.instance_country_id=:tenant
+                group by wr.employee_id
+            )
+            select e.employee_id,
+                case when wp.employee_id is not null then 'WORKING'
+                     when exists (select 1 from employee_unavailability_snapshot u
+                        where u.instance_country_id=e.instance_country_id and u.employee_id=e.employee_id
+                          and u.source_status='ACTIVE' and u.starts_at<=:now and u.ends_at>:now) then 'EXCLUDED'
+                     else 'ASSIGNED' end as status,
+                wp.post_name
+            from employee_operational_snapshot e
+            left join working_posts wp on wp.employee_id=e.employee_id
+            where e.instance_country_id=:tenant and e.company_id in (:companies)
+              and e.employment_status='ACTIVE' and e.role_code in (:roles)
+              and (e.role_code not in ('Monitor','MONITOR') or wp.employee_id is not null or exists (
+                select 1 from operational_assignment ma
+                join assignment_plan map on map.id=ma.assignment_plan_id and map.instance_country_id=ma.instance_country_id
+                join shift_occurrence msh on msh.id=ma.shift_occurrence_id and msh.instance_country_id=ma.instance_country_id
+                join post mpo on mpo.id=msh.post_id and mpo.instance_country_id=msh.instance_country_id
+                join point mp on mp.id=mpo.point_id and mp.instance_country_id=mpo.instance_country_id
+                join service msv on msv.id=mp.service_id and msv.instance_country_id=mp.instance_country_id
+                where ma.instance_country_id=e.instance_country_id
+                  and coalesce(ma.actual_employee_id,ma.employee_id)=e.employee_id and ma.status<>'REMOVED'
+                  and map.status in ('PUBLISHED','CLOSED') and msv.client_id is not null))
+            order by e.employee_id
+            """;
+        NativeQuery<?> query = em.createNativeQuery(sql).unwrap(NativeQuery.class);
+        query.setParameter("tenant", tenant.instanceCountryId());
+        query.setParameterList("companies", allowed);
+        query.setParameterList("roles", rolePolicy.humanFactorNareRoleCodes());
+        query.setParameter("now", now);
+        List<FactorPerson> items = new ArrayList<>();
+        for (Object row : query.getResultList()) {
+            Object[] values = (Object[]) row;
+            items.add(new FactorPerson(String.valueOf(values[0]), (String) values[1], (String) values[2]));
+        }
+        return items;
+    }
+
+    public record FactorTableUtilization(String status, String level, Double utilization, Double scheduled, Double capacity) {}
+    public record FactorTableUnavailability(String type, Instant startsAt, Instant endsAt) {}
+    public record FactorTablePerson(String employeeId, String name, String role, String company, String status, String post,
+                                    FactorTableUtilization utilization, FactorTableUnavailability unavailability) {}
+    public record FactorTable(boolean available, LocalDate utilizationStart, LocalDate end56, UtilizationCutStore.CutInfo cut,
+                              List<FactorTablePerson> items) {}
+
+    static final ZoneId ZONE_EC = ZoneId.of("America/Guayaquil");
+
+    /**
+     * Tabla del clic en Factor hombre: el mismo personal de la tarjeta con nombre, utilización de 56 días del último corte
+     * e indisponibilidad de la semana actual. Sin leer las asignaciones.
+     */
+    @GET @Path("/human-factor/table")
+    public FactorTable humanFactorTable(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
+        Instant now = Instant.now();
+        UUID tenantId = tenant.instanceCountryId();
+        LocalDate today = LocalDate.now(ZONE_EC);
+        UtilizationCutStore.CutInfo cut = cuts.latest();
+        LocalDate utilizationStart = cut == null ? today : cut.periodStart();
+        LocalDate end56 = utilizationStart.plusDays(ShiftUtilization.DAYS - 1);
+        if (clientId != null) return new FactorTable(false, utilizationStart, end56, cut, List.of());
+        // Mismo alcance que la tarjeta y que la tabla anterior (personal de la tarjeta), no el de la lista de Recursos Humanos.
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
+        List<FactorPerson> people = allowed.isEmpty() ? List.of() : factorPeople(now, allowed);
+        if (people.isEmpty()) return new FactorTable(true, utilizationStart, end56, cut, List.of());
+        Set<UUID> ids = people.stream().map(p -> UUID.fromString(p.employeeId())).collect(Collectors.toSet());
+        Map<UUID, EmployeeOperationalSnapshot> employees = new HashMap<>();
+        for (EmployeeOperationalSnapshot e : EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>list(
+                "instanceCountryId=?1 and employeeId in ?2", tenantId, ids)) employees.put(e.employeeId, e);
+        Set<UUID> companyIds = employees.values().stream().map(e -> e.companyId).collect(Collectors.toSet());
+        Map<UUID, String> names = Company.<Company>list("instanceCountryId=?1 and id in ?2", tenantId, companyIds).stream()
+            .collect(Collectors.toMap(c -> c.id, c -> c.name, (a, b) -> a));
+        // Indisponibilidad de la semana actual: la primera (por inicio), como en Recursos Humanos.
+        LocalDate weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        Instant weekFrom = weekStart.atStartOfDay(ZONE_EC).toInstant();
+        Instant weekTo = weekStart.plusDays(7).atStartOfDay(ZONE_EC).toInstant();
+        Map<UUID, EmployeeUnavailabilitySnapshot> firstUnavailable = new HashMap<>();
+        for (EmployeeUnavailabilitySnapshot u : EmployeeUnavailabilitySnapshot.<EmployeeUnavailabilitySnapshot>list(
+                "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4", tenantId, ids, weekTo, weekFrom))
+            firstUnavailable.merge(u.employeeId, u, (a, b) -> b.startsAt.isBefore(a.startsAt) ? b : a);
+        Map<UUID, UtilizationCutStore.AgentSnapshot> results = cut == null ? Map.of() : cuts.results(cut.id(), ids);
+        List<FactorTablePerson> items = new ArrayList<>();
+        for (FactorPerson p : people) {
+            UUID id = UUID.fromString(p.employeeId());
+            EmployeeOperationalSnapshot e = employees.get(id);
+            if (e == null) continue;
+            UtilizationCutStore.AgentSnapshot snapshot = results.get(id);
+            FactorTableUtilization utilization = snapshot == null
+                ? new FactorTableUtilization("SIN_CORTE", null, null, null, null)
+                : tableUtilization(snapshot.result().p56());
+            EmployeeUnavailabilitySnapshot u = firstUnavailable.get(id);
+            items.add(new FactorTablePerson(p.employeeId(), e.fullName, e.roleCode, names.getOrDefault(e.companyId, "—"),
+                p.status(), p.post(), utilization,
+                u == null ? null : new FactorTableUnavailability(u.type, u.startsAt, u.endsAt)));
+        }
+        return new FactorTable(true, utilizationStart, end56, cut, items);
+    }
+
+    private static FactorTableUtilization tableUtilization(ShiftUtilization.Period p) {
+        return new FactorTableUtilization(p.status().name(), UtilizationLevels.of(p.utilization()), p.utilization(),
+            p.scheduled(), p.capacity());
+    }
+
+    /** CTE del factor hombre en vivo: FHE, personal en turno con relevo ejecutado y personal disponible. */
+    private static String liveWorkforceCtes(boolean clientFilter) {
+        return """
             with required as (
                 select coalesce(sum(po.fhe),0) as personnel
                 from post po
@@ -74,7 +224,7 @@ public class DashboardResource {
                 join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
                 where po.instance_country_id=:tenant and p.company_id in (:companies)
                   and p.status='ACTIVE' and po.commercial_status='ACTIVE' and sv.commercial_status='ACTIVE'
-            """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
+            """ + (clientFilter ? " and sv.client_id=:client\n" : "") + """
             ), current_shifts as (
                 select sh.*,coalesce(p.company_id,cp.company_id) as company_id,sv.client_id as client_id
                 from shift_occurrence sh
@@ -90,8 +240,8 @@ public class DashboardResource {
                   and exists (select 1 from assignment_plan ap where ap.instance_country_id=sh.instance_country_id
                     and ap.company_id=coalesce(p.company_id,cp.company_id) and ap.status in ('PUBLISHED','CLOSED')
                     and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date)
-            ), working as (
-                select distinct coalesce(a.actual_employee_id,a.employee_id) as employee_id
+            ), working_rows as (
+                select coalesce(a.actual_employee_id,a.employee_id) as employee_id,sh.post_id
                 from current_shifts sh
                 join operational_assignment a on a.shift_occurrence_id=sh.id and a.instance_country_id=sh.instance_country_id
                 join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
@@ -109,10 +259,15 @@ public class DashboardResource {
                   and not exists (select 1 from operator_post_closure c where c.instance_country_id=a.instance_country_id and c.assignment_id=a.id)
                   and not exists (select 1 from operator_shift_sync sy where sy.instance_country_id=a.instance_country_id
                     and sy.assignment_id=a.id and sy.completed_at is not null)
+            ), working as (
+                select distinct employee_id from working_rows
             ), available as (
                 select distinct e.employee_id from employee_operational_snapshot e
                 where e.instance_country_id=:tenant and e.company_id in (:companies)
                   and e.employment_status='ACTIVE' and e.role_code in (:roles)
+                  and not exists (select 1 from employee_unavailability_snapshot u
+                    where u.instance_country_id=e.instance_country_id and u.employee_id=e.employee_id
+                      and u.source_status='ACTIVE' and u.starts_at<=:now and u.ends_at>:now)
                   and (e.role_code not in ('Monitor','MONITOR') or exists (
                     select 1 from operational_assignment ma
                     join assignment_plan map on map.id=ma.assignment_plan_id and map.instance_country_id=ma.instance_country_id
@@ -125,19 +280,7 @@ public class DashboardResource {
                       and map.status in ('PUBLISHED','CLOSED') and msv.client_id is not null
                   ))
             )
-            select (select personnel from required),(select count(*) from working),(select count(*) from available)
             """;
-        NativeQuery<?> query = em.createNativeQuery(sql).unwrap(NativeQuery.class);
-        query.setParameter("tenant", tenant.instanceCountryId());
-        query.setParameterList("companies", allowed);
-        query.setParameterList("roles", rolePolicy.humanFactorNareRoleCodes());
-        query.setParameter("now", now);
-        if (clientId != null) query.setParameter("client", clientId);
-        Object[] counts = (Object[]) query.getSingleResult();
-        BigDecimal liveRequired = (BigDecimal)counts[0];
-        long working = ((Number)counts[1]).longValue(), assigned = ((Number)counts[2]).longValue();
-        return new HumanFactor(now, liveRequired, working, assigned,
-            BigDecimal.valueOf(assigned).subtract(liveRequired), true);
     }
 
     private HumanFactor unavailableHumanFactor(Instant capturedAt) {
@@ -215,8 +358,9 @@ public class DashboardResource {
     public record MissedReliefs(long missedShifts, long assignedShifts) {}
     /**
      * tprMinutes (COM-15): Tiempo Promedio de Resolución de los faltos del período. Cada falto es una inasistencia
-     * efectiva finalizada en Consola; se abre en T−10 (igual que el TPR de relevos tardíos) y se resuelve con el relevo
-     * del reemplazo (reporting_coverage_event.uncovered_to, COM-20). Solo promedian los casos resueltos; openCases son
+     * efectiva finalizada en Consola; se abre en T−10 (igual que el TPR de relevos tardíos). Promedian todos los faltos
+     * del período: los resueltos hasta la ejecución del relevo del reemplazo y los abiertos hasta el corte, que es
+     * min(ahora, fin de la ventana). Así una semana cerrada no cambia y un abierto cuenta su espera real. openCases son
      * los faltos sin reemplazo elegido o cuyo reemplazo aún no registró el relevo. Hay datos desde el 30/11/2026.
      */
     public record ConfirmedAbsences(long confirmedAbsences, long assignedAgentShifts, Double tprMinutes,
@@ -249,58 +393,79 @@ public class DashboardResource {
         if (allowed.isEmpty()) return new Suitability(0, 0, null, 0, 0, null);
         ConsignmentWindow window=selectedWindow(week,null);
         Instant now=Instant.now();
-        Instant cutoff=window.to().isAfter(now)?now:window.to();
+        // Población igual que Puestos sin cobertura (coverageCounts): puestos con turno evaluado.
+        // Numerador: puestos con al menos un agente que efectivamente cubrió un turno con ID menor al mínimo de su TIER.
+        // Sin relevo o sin ID no hay incumplimiento; el puesto sigue en el denominador.
+        Instant idCutoff = now;
         String idSql = """
-            select count(*) filter(where below_minimum),count(*) from (
-              select po.id,
-                     bool_or(coalesce(r.incoming_id_score,a.id_score) < case upper(trim(coalesce(po.tier,'')))
-                         when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end)
-                       filter (where coalesce(r.incoming_id_score,a.id_score) is not null) below_minimum
-              from relief_event r
-              join shift_occurrence sh on sh.id=r.shift_occurrence_id and sh.instance_country_id=r.instance_country_id
-              join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
-              join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id and p.status='ACTIVE'
-              join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-              join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=p.company_id
-                and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date
-                and ap.status in ('PUBLISHED','CLOSED')
-              join operational_assignment a on a.assignment_plan_id=ap.id and a.instance_country_id=sh.instance_country_id
-                and a.shift_occurrence_id=sh.id and a.status<>'REMOVED'
-                and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
-              where r.instance_country_id=:tenant and r.executed_at is not null and r.incoming_employee_id is not null
-                and r.executed_at>=:from and r.executed_at<:to and sh.required=true
-                and p.company_id in (:companies)
-                and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+            with evaluated_shifts as (
+                select sh.id, sh.instance_country_id, sh.post_id, sh.starts_at
+                from shift_occurrence sh
+                join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+                join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
+                join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+                where sh.instance_country_id=:tenant and p.company_id in (:companies) and p.status='ACTIVE'
+                  and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to
+                  and sh.starts_at+interval '2 hours'<=:cutoff
+                  and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+                  and sv.commercial_status='ACTIVE' and po.commercial_status='ACTIVE'
+                  and sv.config_status='CONFIGURED' and po.config_status='CONFIGURED'
+                  and p.operational_assignment_status is distinct from 'PENDING'
             """+(clientId==null?"":" and sv.client_id=:client")+"""
-              group by po.id
-              -- Sin ID evaluable en ningún relevo del puesto en la ventana, el puesto no es evaluable.
-              having bool_or(coalesce(r.incoming_id_score,a.id_score) is not null)
-            ) evaluated_posts
+            ), post_population as (
+                select distinct post_id from evaluated_shifts
+            ), covering_below as (
+                select distinct es.post_id
+                from evaluated_shifts es
+                join relief_event r on r.instance_country_id=es.instance_country_id and r.executed_at is not null
+                  and r.executed_at>=es.starts_at-interval '59 minutes' and r.executed_at<=:cutoff
+                  and r.incoming_employee_id is not null
+                  and (r.shift_occurrence_id=es.id or (r.shift_occurrence_id is null and r.post_id=es.post_id and r.planned_at=es.starts_at))
+                join post po on po.id=es.post_id
+                left join operational_assignment a on a.instance_country_id=es.instance_country_id and a.shift_occurrence_id=es.id
+                  and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
+                  and exists (select 1 from assignment_plan ap where ap.id=a.assignment_plan_id and ap.status in ('PUBLISHED','CLOSED'))
+                where coalesce(r.incoming_id_score,a.id_score) < case upper(trim(coalesce(po.tier,'')))
+                    when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end
+            )
+            select (select count(*) from covering_below), (select count(*) from post_population)
             """;
-        Object[] idCounts=(Object[])query(idSql,allowed,clientId,window.from(),cutoff).getSingleResult();
+        Object[] idCounts=(Object[])query(idSql,allowed,clientId,window.from(),window.to())
+            .setParameter("cutoff",idCutoff).getSingleResult();
+        // IC: denominador = misma población que Puestos sin cobertura. Numerador = puestos con al menos un agente que
+        // efectivamente cubrió con IC del relevo menor a 100; sin IC guardado cuenta como 0 (insuficiente).
         String icSql = """
-            select count(*) filter(where below_full_compatibility),count(*) from (
-              select po.id,bool_or(a.compatibility_index<100) below_full_compatibility
-              from relief_event r
-              join shift_occurrence sh on sh.id=r.shift_occurrence_id and sh.instance_country_id=r.instance_country_id
-              join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
-              join point p on p.id=po.point_id and p.instance_country_id=sh.instance_country_id and p.status='ACTIVE'
-              join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-              join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=p.company_id
-                and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date
-                and ap.status in ('PUBLISHED','CLOSED')
-              join operational_assignment a on a.assignment_plan_id=ap.id and a.instance_country_id=sh.instance_country_id
-                and a.shift_occurrence_id=sh.id and a.status<>'REMOVED'
-                and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
-              where r.instance_country_id=:tenant and r.executed_at is not null and r.incoming_employee_id is not null
-                and r.executed_at>=:from and r.executed_at<:to and sh.required=true
-                and a.compatibility_index is not null and p.company_id in (:companies)
-                and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+            with evaluated_shifts as (
+                select sh.id, sh.instance_country_id, sh.post_id, sh.starts_at
+                from shift_occurrence sh
+                join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+                join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
+                join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+                where sh.instance_country_id=:tenant and p.company_id in (:companies) and p.status='ACTIVE'
+                  and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to
+                  and sh.starts_at+interval '2 hours'<=:cutoff
+                  and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+                  and sv.commercial_status='ACTIVE' and po.commercial_status='ACTIVE'
+                  and sv.config_status='CONFIGURED' and po.config_status='CONFIGURED'
+                  and p.operational_assignment_status is distinct from 'PENDING'
             """+(clientId==null?"":" and sv.client_id=:client")+"""
-              group by po.id
-            ) evaluated_posts
+            ), post_population as (
+                select distinct post_id from evaluated_shifts
+            ), below_ic as (
+                -- Solo el IC guardado en el relevo (vigente al momento del relevo). Sin IC guardado cuenta como 0: insuficiente.
+                select distinct es.post_id
+                from evaluated_shifts es
+                join relief_event r on r.instance_country_id=es.instance_country_id and r.executed_at is not null
+                  and r.executed_at>=es.starts_at-interval '59 minutes' and r.executed_at<=:cutoff
+                  and r.incoming_employee_id is not null
+                  and (r.shift_occurrence_id=es.id or (r.shift_occurrence_id is null and r.post_id=es.post_id and r.planned_at=es.starts_at))
+                where coalesce(r.incoming_compatibility_index,0)<100
+            )
+            select (select count(*) from below_ic b join post_population pp on pp.post_id=b.post_id),
+                   (select count(*) from post_population)
             """;
-        Object[] icCounts=(Object[])query(icSql,allowed,clientId,window.from(),cutoff).getSingleResult();
+        Object[] icCounts=(Object[])query(icSql,allowed,clientId,window.from(),window.to())
+            .setParameter("cutoff",idCutoff).getSingleResult();
         long belowId=((Number)idCounts[0]).longValue(),evaluatedId=((Number)idCounts[1]).longValue();
         long belowIc=((Number)icCounts[0]).longValue(),evaluatedIc=((Number)icCounts[1]).longValue();
         return new Suitability(belowId, evaluatedId, percentage(belowId, evaluatedId),
@@ -627,10 +792,9 @@ public class DashboardResource {
                        exists (select 1 from relief_event r
                            where r.instance_country_id=sh.instance_country_id and r.executed_at is not null
                               and r.executed_at<=:cutoff
-                              -- Ventana válida T-59..T+120 inclusive: una ejecución posterior a T+120 no
-                              -- rescata el incumplimiento ya consumado (criterio del documento de Gerencia).
+                              -- Desde T-59 hasta el corte: un relevo ejecutado después de T+120 también cubre el turno
+                              -- y lo saca del conteo, como en la Consola (decisión del usuario, 23/12/2026).
                               and r.executed_at>=sh.starts_at-interval '59 minutes'
-                              and r.executed_at<=sh.starts_at+interval '120 minutes'
                              and (r.shift_occurrence_id=sh.id
                                  or (r.shift_occurrence_id is null and r.post_id=sh.post_id and r.planned_at=sh.starts_at)))
                        as has_relief
@@ -642,6 +806,9 @@ public class DashboardResource {
                   and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to
                   and sh.starts_at+interval '2 hours'<=:cutoff
                   and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+                  and sv.commercial_status='ACTIVE' and po.commercial_status='ACTIVE'
+                  and sv.config_status='CONFIGURED' and po.config_status='CONFIGURED'
+                  and p.operational_assignment_status is distinct from 'PENDING'
             """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
             ), post_results as (
                 select post_id, bool_or(not has_relief) as uncovered from evaluated_shifts group by post_id
@@ -729,6 +896,8 @@ public class DashboardResource {
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new ConfirmedAbsences(0, 0);
         Instant now=Instant.now();
+        // Corte del TPR de faltos: min(ahora, fin de la ventana). Un relevo posterior al fin de la ventana no resuelve el falto de esa ventana.
+        Instant cutoff=window.to().isBefore(now)?window.to():now;
         String sql = """
             with assigned_agent_turns as (
                 select sh.id as shift_id,a.employee_id
@@ -771,7 +940,7 @@ public class DashboardResource {
                   and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
             """+(clientId==null?"":" and sv.client_id=:client")+"""
             ), absence_cases as (
-                select n.id, sh.starts_at, e.uncovered_to
+                select n.id, sh.starts_at, rr.executed_at as resolved_at
                 from incident_notification n
                 join point p on p.id=n.point_id and p.instance_country_id=n.instance_country_id
                 join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
@@ -779,7 +948,9 @@ public class DashboardResource {
                   and sh.instance_country_id=n.instance_country_id and sh.post_id=n.post_id
                 left join reporting_coverage_event e on e.instance_country_id=n.instance_country_id
                   and e.source_type='INCIDENT_NOTIFICATION' and e.source_event_id=n.id::text
-                  and e.shift_occurrence_id=sh.id and e.uncovered_to<=:now
+                  and e.shift_occurrence_id=sh.id and e.uncovered_to is not null
+                left join relief_event rr on rr.id=e.replacement_relief_event_id and rr.instance_country_id=n.instance_country_id
+                  and rr.executed_at is not null and rr.executed_at<=:cutoff
                 where n.instance_country_id=:tenant and n.company_id in (:companies)
                   and n.status='FINALIZED' and n.payload_json::jsonb->>'absenceMode'='EFFECTIVE'
                   and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
@@ -791,13 +962,13 @@ public class DashboardResource {
             )
             select (select count(*) from console_absence_turns),
                    (select count(*) from all_agent_turns),
-                   (select avg(greatest(0,extract(epoch from (uncovered_to-(starts_at-interval '10 minutes')))/60))
-                      from absence_cases where uncovered_to is not null),
-                   (select count(*) from absence_cases where uncovered_to is not null),
-                   (select count(*) from absence_cases where uncovered_to is null)
+                   (select avg(greatest(0,extract(epoch from (coalesce(resolved_at,:cutoff)-(starts_at-interval '10 minutes')))/60))
+                      from absence_cases),
+                   (select count(*) from absence_cases where resolved_at is not null),
+                   (select count(*) from absence_cases where resolved_at is null)
             """;
         Object[] counts=(Object[])query(sql,allowed,clientId,window.from(),window.to())
-            .setParameter("now",now).getSingleResult();
+            .setParameter("now",now).setParameter("cutoff",cutoff).getSingleResult();
         return new ConfirmedAbsences(((Number)counts[0]).longValue(),((Number)counts[1]).longValue(),
             counts[2]==null?null:((Number)counts[2]).doubleValue(),((Number)counts[3]).longValue(),((Number)counts[4]).longValue());
     }
@@ -984,10 +1155,10 @@ public class DashboardResource {
                   and sh.starts_at>=:from and sh.starts_at<:to
             )
             """;
-        // Criterio provisional de Sistemas, pendiente de ratificación de Gerencia (tardanza, no puntualidad).
-        // tardío = pendiente tardío (sin ejecución válida aún, no pasó T+120) + ejecutado tardío, con ejecución
-        // válida en el intervalo T-10 a T+120 inclusive. Lo "no realizado" (vencido T+120 sin ejecución válida) queda fuera del
-        // numerador, separado, tal como indica el documento. D conserva todos los exigibles sin excepción.
+        // Criterio de Gerencia (respuesta de Rubén, pregunta 05): tardío = relevo ejecutado después de T-10 y hasta T+120
+        // inclusive. Un relevo ejecutado exactamente en T-10 es a tiempo. Los pendientes NO cuentan en el numerador hasta
+        // que se ejecuten; lo no realizado (sin ejecución válida en T-59..T+120) queda fuera, en su propia tarjeta.
+        // D (denominador) conserva todos los exigibles al corte, incluidos los pendientes.
         Object[] currentReliefs = (Object[]) query(points + eligibleAssignments + """
             select (select count(distinct shift_id) from eligible_assignments),
                    (select count(distinct ea.shift_id)
@@ -1008,7 +1179,7 @@ public class DashboardResource {
                               and r.executed_at>ea.starts_at-interval '10 minutes'
                               and r.executed_at<=ea.starts_at+interval '120 minutes'
                               and r.executed_at<=:now)
-                        or :now<ea.starts_at+interval '120 minutes')),
+                        )),
                    (select count(distinct ea.assignment_id)
                     from eligible_assignments ea
                     join relief_event r on r.instance_country_id=ea.instance_country_id
@@ -1040,7 +1211,7 @@ public class DashboardResource {
                               and r.executed_at>ea.starts_at-interval '10 minutes'
                               and r.executed_at<=ea.starts_at+interval '120 minutes'
                               and r.executed_at<=:now)
-                        or :now<ea.starts_at+interval '120 minutes'))
+                        ))
             from eligible_assignments
             """, allowed, clientId, previousReliefWindow.from(), previousReliefWindow.to())
             .setParameter("now",now).getSingleResult();

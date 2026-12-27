@@ -28,7 +28,7 @@ export const UTIL_STATUS:Record<UtilStatus,{label:string;short:string;note:strin
   CAPACIDAD_NO_DETERMINADA:{label:'Capacidad no determinada',short:'No determinada',note:'Sin turnos en el período o sin rotación conocida: no se inventa capacidad.',tone:'neutral'},
   NO_APLICA:{label:'No aplica',short:'No aplica',note:'Sin capacidad en el período (vigencia laboral o indisponibilidades).',tone:'neutral'},
   SOBREASIGNACION:{label:'Sobreasignación',short:'Sobreasignación',note:'Más horas asignadas que capacidad: se muestra el % real.',tone:'danger'},
-  REVISAR_CONFLICTO:{label:'Revisar conflicto',short:'Revisar',note:'Turnos cruzados, horas en días sin capacidad o rotaciones incompatibles.',tone:'danger'},
+  REVISAR_CONFLICTO:{label:'Revisar conflicto',short:'Revisar',note:'Turnos cruzados u horas en días sin capacidad.',tone:'danger'},
   SIN_CORTE:{label:'Sin corte',short:'Sin corte',note:'No está en el último corte (ingreso o cambio posterior): se calcula en el próximo corte de las 02:00 o 14:00.',tone:'neutral'},
 };
 

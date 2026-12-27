@@ -27,7 +27,11 @@ public final class ConsoleStateFilter {
     /** Sanción que ya no cuenta: el caso queda «Rechazado sin sanción». */
     static final String DEAD_SANCTION = "('ANNULLED','REJECTED')";
 
-    /** Sufijo de los estados de gestión en que el Agente dejó observación en la app del Operador (pizarra: «Efectuado (con obs)»). */
+    /**
+     * Sufijo «(con obs)» de la ejecución terminada. Solo lo ponen tres causas (plan de la semana 52, CMD-01): el relevo recibido con
+     * un activo dañado o no encontrado, el relevo enviado tarde y una foto que VISINT rechazó. El texto libre del Agente
+     * («Todo en completo orden») se conserva y se muestra, pero no cambia el estado.
+     */
     static final String WITH_OBSERVATION = " (con obs)";
     /** Estados que se separan en «sin» y «con» observación. */
     private static final Set<String> OBSERVABLE = Set.of("Efectuado", "Efectuado parcialmente");
@@ -50,8 +54,12 @@ public final class ConsoleStateFilter {
 
     /** Estado de gestión de un incumplimiento (columnas del UNION de Incumplimientos), igual que nonComplianceTaxonomy en la pantalla. */
     static final String NC_MANAGEMENT = "case x.kind when 'RELEVO' then case "
+        // Con incidente emitido, pero el agente sí lo registró a tiempo: se ejecutó, sin observación.
+        + "when x.title='" + NonComplianceResource.MANAGED_ON_TIME_TITLE + "' then 'Efectuado' "
+        // Relevo enviado tarde: ya se ejecutó, así que queda «Efectuado (con obs)» como la ejecución (lateReliefNote) y Consignas.
+        + "when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'registrado fuera de hora|registrado tarde' then 'Efectuado" + WITH_OBSERVATION + "' "
         // Asignado después del inicio (cobertura tardía): Tardío aunque el turno cierre, como en la línea de tiempo del detalle.
-        + "when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'registrado fuera de hora|registrado tarde|asignado fuera de hora|asignación tardía' then 'Tardío' "
+        + "when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'asignado fuera de hora|asignación tardía' then 'Tardío' "
         // Sin relevo desde T+120 («Puesto sin cobertura») o con el turno cerrado: No efectuado.
         + "when coalesce(x.shift_closed,false) or lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'no realizado|cerró sin relevo|sin cobertura' then 'No efectuado' "
         + "else 'Tardío' end "
@@ -100,11 +108,50 @@ public final class ConsoleStateFilter {
             + lateReliefFrom(submissionId) + " limit 1)";
     }
     public static final String LATE_RELIEF_NOTE_PREFIX = "Relevo Ejecutado Tardío (+";
+    /** Paso del relevo ejecutado con observación en la línea de tiempo: el mismo nombre que en la bandeja, el filtro y Consignas. */
+    public static final String EFFECTED_WITH_OBS = "Efectuado" + WITH_OBSERVATION;
+
+    /** Condición con que el Agente recibió un activo que deja el relevo «Efectuado (con obs)». «Con novedad» (WITH_ISSUE) no cuenta. */
+    private static final String OBSERVED_CONDITIONS = "('DAMAGED','MISSING')";
+    /** Motivo de «(con obs)» cuando alguna foto de la ejecución no alcanzó el umbral de VISINT. */
+    public static final String VISINT_REJECTED_REASON = "Foto rechazada por VISINT";
+
+    /** Activos del inventario del relevo {@code submissionId} (relief_event.id = operator_relief_submission.id) con esas condiciones. */
+    private static String inventoryItems(String tenant, String submissionId, String conditions) {
+        return " from inventory_report ivr join inventory_report_item ivi on ivi.report_id=ivr.id and ivi.instance_country_id=ivr.instance_country_id"
+            + " where ivr.instance_country_id=" + tenant + " and ivr.relief_event_id=" + submissionId + " and ivi.observed_condition in " + conditions;
+    }
+
+    /** El relevo se recibió con algún activo dañado o no encontrado. */
+    public static String inventoryObserved(String tenant, String submissionId) {
+        return "exists(select 1" + inventoryItems(tenant, submissionId, OBSERVED_CONDITIONS) + ")";
+    }
+
+    /** «Dañado: Camioneta (ACT-00000007) — Llanta rota» de cada activo con esas condiciones, o null si no hay. */
+    private static String inventoryText(String tenant, String submissionId, String conditions) {
+        return "(select string_agg(case ivi.observed_condition when 'DAMAGED' then 'Dañado' when 'MISSING' then 'No encontrado' else 'Con novedad' end"
+            + "||': '||coalesce(nullif(trim(ivi.asset_description),''),'Activo')||coalesce(' ('||nullif(trim(ivi.asset_code),'')||')','')"
+            + "||coalesce(' — '||nullif(trim(ivi.observation),''),''), ' · ' order by ivi.asset_code, ivi.id)"
+            + inventoryItems(tenant, submissionId, conditions) + ")";
+    }
+
+    /** Activos dañados o no encontrados del relevo, con lo que escribió el Agente; null si no hay. */
+    public static String inventoryNote(String tenant, String submissionId) {
+        return inventoryText(tenant, submissionId, OBSERVED_CONDITIONS);
+    }
+
+    /** Lo que el Agente escribió de los activos «Con novedad»: se muestra como su observación, sin cambiar el estado. */
+    public static String inventoryRemarks(String tenant, String submissionId) {
+        return inventoryText(tenant, submissionId, "('WITH_ISSUE')");
+    }
+
     /**
-     * Paso del relevo ejecutado con observación en la línea de tiempo (Operaciones, 18/12): solo en relevos se lee
-     * «Relevo Ejecutado (con obs)». El estado que filtra sigue siendo «Efectuado (con obs)», como en la pizarra.
+     * Motivo de «(con obs)» de un relevo enviado, sin contar VISINT: el envío tardío ({@link #lateReliefNote}) y los activos dañados
+     * o no encontrados. null si no hay ninguno, y entonces el relevo queda «Efectuado».
      */
-    public static final String RELIEF_EXECUTED_WITH_OBS = "Relevo Ejecutado (con obs)";
+    public static String reliefReason(String tenant, String submissionId) {
+        return "nullif(concat_ws(' · ', " + lateReliefNote(submissionId) + ", " + inventoryNote(tenant, submissionId) + "),'')";
+    }
 
     private static String check(String value, Set<String> allowed, String name) {
         if (value == null || value.isBlank()) return null;
@@ -142,8 +189,8 @@ public final class ConsoleStateFilter {
 
     /**
      * Condición para las excepciones de VISINT (subconsulta x con console_status). Toda excepción es una ejecución terminada
-     * (Efectuado) rechazada por VISINT; el Monitoreo sale del estado de la excepción completa. x.has_observation marca la
-     * observación del Agente en la ejecución, la ronda o el registro de Bitácora; x.has_sanction, una sanción vigente de un
+     * (Efectuado) rechazada por VISINT; el Monitoreo sale del estado de la excepción completa. x.has_observation marca
+     * «(con obs)», que toda excepción lleva por su foto rechazada; x.has_sanction, una sanción vigente de un
      * incidente emitido desde la excepción.
      */
     public static String forVisint(String management, String visint, String monitoring) {
@@ -169,7 +216,7 @@ public final class ConsoleStateFilter {
 
     /**
      * Condición para las ejecuciones de la Consola (ConsoleExecutionResource, columnas type, management y visint de x). Ninguna
-     * tiene decisión del monitorista: su Estado de resolución es Aprobado o Pendiente (ver abajo). x.detail es la observación del Agente.
+     * tiene decisión del monitorista: su Estado de resolución es Aprobado o Pendiente (ver abajo). x.observation_reason es el motivo de «(con obs)».
      */
     public static String forExecutions(String management, String visint, String monitoring) {
         String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, MONITORING, "Estado de resolución");
@@ -180,7 +227,7 @@ public final class ConsoleStateFilter {
         StringBuilder sql = new StringBuilder();
         if (NOT_APPLICABLE.equals(o)) sql.append(" and x.type='Bitácora'");
         else if (o != null) sql.append(" and x.type<>'Bitácora' and ").append("Aprobado".equals(o) ? "" : "not ").append(EXECUTION_APPROVED);
-        if (m != null) sql.append(management(m, "nullif(trim(x.detail),'') is not null", "nullif(trim(x.detail),'') is null"));
+        if (m != null) sql.append(management(m, "x.observation_reason is not null", "x.observation_reason is null"));
         if (v != null) sql.append(" and x.visint='").append(v).append("'");
         return sql.toString();
     }

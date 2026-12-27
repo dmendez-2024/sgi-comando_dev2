@@ -1,6 +1,8 @@
 package com.cajamarca.sgi.comando.rrhh;
 
 import com.cajamarca.sgi.comando.assignments.*;
+import com.cajamarca.sgi.comando.smc.SkillProfiles;
+import com.cajamarca.sgi.comando.smc.SkillProfiles.EmployeeSkills;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.companies.Company;
 import jakarta.annotation.security.RolesAllowed;
@@ -26,6 +28,7 @@ public class HumanResourcesResource {
     @Inject TenantContext tenant;
     @Inject AssignmentScopeService scope;
     @Inject EntityManager em;
+    @Inject SkillProfiles skillProfiles;
     @Inject UtilizationCutStore cuts;
 
     public record Option(String value, String label) {}
@@ -36,7 +39,10 @@ public class HumanResourcesResource {
         int scheduledShifts, boolean available, List<String> cities, List<Skill> skills,
         List<Unavailability> unavailability, boolean transferPending, LocalDate birthDate, LocalDate employmentStartDate,
         Long ageYears, Long serviceDays, Long serviceMonths, Long serviceYears, Utilization utilization, String genero,
-        String availability, String availabilityReason) {
+        String availability, String availabilityReason, SkillProfiles.Source skillsSource) {
+        public Person(UUID id,String name,String identificationNumber,String role,UUID companyId,String company,String corporateEmail,String mobilePhone,BigDecimal idScore,double assignedHours,int scheduledShifts,boolean available,List<String> cities,List<Skill> skills,List<Unavailability> unavailability,boolean transferPending,LocalDate birthDate,LocalDate employmentStartDate,Long ageYears,Long serviceDays,Long serviceMonths,Long serviceYears,Utilization utilization,String genero,String availability,String availabilityReason) {
+            this(id,name,identificationNumber,role,companyId,company,corporateEmail,mobilePhone,idScore,assignedHours,scheduledShifts,available,cities,skills,unavailability,transferPending,birthDate,employmentStartDate,ageYears,serviceDays,serviceMonths,serviceYears,utilization,genero,availability,availabilityReason,null);
+        }
         /** Sin estado explícito (compatibilidad): disponible o sin disponibilidad según el booleano, sin motivo. */
         public Person(UUID id, String name, String identificationNumber, String role, UUID companyId,
             String company, String corporateEmail, String mobilePhone, BigDecimal idScore, double assignedHours,
@@ -48,38 +54,57 @@ public class HumanResourcesResource {
                 ageYears, serviceDays, serviceMonths, serviceYears, utilization, genero, available ? AVAILABLE : UNAVAILABLE, null);
         }
     }
-    /** Estados de disponibilidad de los próximos 7 días. Solo AVAILABLE equivale a available = true. */
+    /** Estados de disponibilidad de hoy a 56 días. Solo AVAILABLE equivale a available = true. */
     public static final String AVAILABLE = "AVAILABLE", TO_VERIFY = "TO_VERIFY", UNAVAILABLE = "UNAVAILABLE";
     public record Availability(String state, String reason) {
         boolean available() { return AVAILABLE.equals(state); }
     }
     /**
-     * Disponibilidad de los próximos 7 días a partir del período corto del motor (capacidad y horas sin programar), sin
-     * deducir franjas ni turnos:
+     * Disponibilidad de hoy a 56 días (Gerencia, 18/12/2026): se evalúa sobre el mismo período del motor que la utilización,
+     * no por semana (en un 14-7 una semana libre no dice nada). Regla de la reunión:
      * <ul>
-     *   <li>Sin disponibilidad: transferencia pendiente, permiso en la semana, capacidad conocida 0 o saldo válido 0.</li>
-     *   <li>Por verificar: capacidad o saldo desconocidos (incluido el agente sin turnos), turnos cruzados o valores incoherentes.</li>
-     *   <li>Disponible: capacidad y saldo positivos, sin restricciones.</li>
+     *   <li>Sin disponibilidad: transferencia pendiente, vacaciones, permiso o descanso médico en la semana consultada
+     *       (solo en su período, Gerencia 21/12: sus horas ya se descuentan de la capacidad de 56 días en el motor),
+     *       capacidad conocida 0, o utilización mayor al 95 %.</li>
+     *   <li>Por verificar: información insuficiente para decidir (semanas sin publicar, capacidad desconocida, agente sin
+     *       turnos, turnos con conflictos o sin corte todavía).</li>
+     *   <li>Disponible: utilización de 56 días igual o menor a 95 % ({@link #AVAILABLE_UP_TO}) y sin restricciones.</li>
      * </ul>
      */
     static Availability availability(Utilization u, boolean absences, boolean transfer) {
         if (transfer) return new Availability(UNAVAILABLE, "Transferencia pendiente");
-        if (absences) return new Availability(UNAVAILABLE, "Permiso o indisponibilidad en la semana");
-        ShiftUtilization.Period p7 = u.p7();
-        if (p7 == null) return new Availability(TO_VERIFY, "Sin cálculo de los próximos 7 días");
-        if (p7.status() == ShiftUtilization.Status.REVISAR_CONFLICTO)
-            return new Availability(TO_VERIFY, "Turnos cruzados en los próximos 7 días");
-        Double cap = p7.capacity(), free = p7.unscheduled();
+        if (absences) return new Availability(UNAVAILABLE, "Vacaciones, permiso o descanso médico en la semana consultada");
+        ShiftUtilization.Period p56 = u.p56();
+        if (p56 == null) return new Availability(TO_VERIFY, "Sin cálculo de los próximos 56 días");
+        if (p56.status() == ShiftUtilization.Status.REVISAR_CONFLICTO)
+            return new Availability(TO_VERIFY, conflictReason(u.conflicts()));
+        Double cap = p56.capacity();
         if (cap == null || !Double.isFinite(cap) || cap < 0)
             return new Availability(TO_VERIFY, SIN_CORTE.equals(u.status()) ? "Sin cálculo de utilización todavía"
-                : u.unassigned() ? "Sin turnos ni rotación conocida: no se conoce su capacidad de 7 días"
-                : "Capacidad de 7 días no determinada");
-        if (cap == 0) return new Availability(UNAVAILABLE, "Sin días de trabajo en los próximos 7 días");
-        if (free == null || !Double.isFinite(free) || free < 0 || free > cap + 1e-6)
-            return new Availability(TO_VERIFY, "Horas libres de 7 días no determinadas");
-        if (free <= 1e-9) return new Availability(UNAVAILABLE, "Sin horas libres en los próximos 7 días");
+                : u.unassigned() ? "Sin turnos ni rotación conocida: no se conoce su capacidad de 56 días"
+                : "Capacidad de 56 días no determinada");
+        if (cap == 0) return new Availability(UNAVAILABLE, "Sin días de trabajo en los próximos 56 días");
+        if (p56.status() == ShiftUtilization.Status.PROYECCION_INCOMPLETA)
+            return new Availability(TO_VERIFY, "Semanas sin publicar en los próximos 56 días");
+        Double pct = p56.utilization();
+        if (pct == null || !Double.isFinite(pct) || pct < 0)
+            return new Availability(TO_VERIFY, "Utilización de 56 días no determinada");
+        if (pct > AVAILABLE_UP_TO + 1e-9) return new Availability(UNAVAILABLE, "Utilización mayor al 95 % en los próximos 56 días");
         return new Availability(AVAILABLE, null);
     }
+    /** Causa real del conflicto de 56 días (una o varias); texto general si el corte no trae una causa conocida. */
+    static String conflictReason(List<String> conflicts) {
+        List<String> causes = new ArrayList<>();
+        if (hasConflict(conflicts, ShiftUtilization.CROSSING_PREFIX)) causes.add("Turnos cruzados");
+        if (hasConflict(conflicts, ShiftUtilization.OFF_DAYS_PREFIX)) causes.add("Turnos en días de descanso, de permiso o fuera de contrato");
+        if (hasConflict(conflicts, ShiftUtilization.ROTATIONS_PREFIX)) causes.add("Puestos con rotaciones distintas");
+        return (causes.isEmpty() ? "Conflictos en los turnos" : String.join("; ", causes)) + " en los próximos 56 días";
+    }
+    private static boolean hasConflict(List<String> conflicts, String prefix) {
+        return conflicts != null && conflicts.stream().anyMatch(c -> c.startsWith(prefix));
+    }
+    /** Tope de utilización de 56 días para estar Disponible (Gerencia 18/12, confirmado 21/12: «menor o igual al 95 %»). */
+    static final double AVAILABLE_UP_TO = UtilizationLevels.MODERATE_BELOW;
     /**
      * Utilización por turno de hoy a 7 y 56 días (horas de los turnos / capacidad de su calendario; {@link ShiftUtilization}).
      * status: estado del período de 56 días; level: nivel de Gerencia ({@link UtilizationLevels}) o null sin porcentaje.
@@ -148,8 +173,8 @@ public class HumanResourcesResource {
         private static BigDecimal bound(String value, int max, String label) {
             if(value==null||value.isBlank())return null;
             String v=value.trim().replace(',','.');
-            if(!v.matches("\\d{1,2}(\\.\\d{1,2})?")||new BigDecimal(v).compareTo(BigDecimal.valueOf(max))>0)
-                throw new BadRequestException(label+": Desde y Hasta deben ser números de 0 a "+max+" con hasta dos decimales.");
+            if(!v.matches("\\d{1,2}(\\.\\d{1,"+(max==5?3:2)+"})?")||new BigDecimal(v).compareTo(BigDecimal.valueOf(max))>0)
+                throw new BadRequestException(label+": Desde y Hasta deben ser números de 0 a "+max+" con hasta "+(max==5?"tres":"dos")+" decimales.");
             return new BigDecimal(v);
         }
         boolean empty() { return from==null&&to==null; }
@@ -234,8 +259,7 @@ public class HumanResourcesResource {
         Instant from = week.atStartOfDay(ZONE).toInstant(), to = week.plusDays(7).atStartOfDay(ZONE).toInstant();
         Set<UUID> ids = employees.stream().map(e -> e.employeeId).collect(Collectors.toSet());
         Map<UUID,String> names = Company.<Company>list("instanceCountryId=?1 and id in ?2",tenantId,companies).stream().collect(Collectors.toMap(c->c.id,c->c.name));
-        Map<UUID,EmployeeSkillSnapshot> skills = EmployeeSkillSnapshot.<EmployeeSkillSnapshot>list("instanceCountryId=?1 and employeeId in ?2",tenantId,ids)
-            .stream().collect(Collectors.toMap(s->s.employeeId,s->s));
+        Map<UUID,EmployeeSkills> skills = skillProfiles.employees(ids);
         Map<UUID,List<EmployeeUnavailabilitySnapshot>> unavailable = EmployeeUnavailabilitySnapshot.<EmployeeUnavailabilitySnapshot>list(
             "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenantId,ids,to,from)
             .stream().collect(Collectors.groupingBy(u->u.employeeId));
@@ -275,13 +299,14 @@ public class HumanResourcesResource {
             boolean transfer = transfers.contains(e.employeeId);
             UtilizationCutStore.AgentSnapshot snapshot = results.get(e.employeeId);
             Utilization u = snapshot == null ? Utilization.pending(utilizationStart, cut == null) : Utilization.of(snapshot.result());
+            // Permiso: solo en su período (la semana consultada). Sus horas ya se descuentan de la capacidad de 56 días en el motor.
             Availability availability = availability(u, !absences.isEmpty(), transfer);
             people.add(new Person(e.employeeId,e.fullName,e.identificationNumber,e.roleCode,e.companyId,names.getOrDefault(e.companyId,"—"),
                 e.corporateEmail,e.mobilePhone,e.idScore,hours,assigned.size(),availability.available(),
                 List.copyOf(cities.getOrDefault(e.employeeId,Set.of())),skills(skills.get(e.employeeId)),absences,transfer,
                 e.birthDate,e.employmentStartDate,completed(e.birthDate,today,ChronoUnit.YEARS),
                 completed(e.employmentStartDate,today,ChronoUnit.DAYS),completed(e.employmentStartDate,today,ChronoUnit.MONTHS),completed(e.employmentStartDate,today,ChronoUnit.YEARS),u,
-                text(e.genero).isEmpty()?null:e.genero.trim(),availability.state(),availability.reason()));
+                text(e.genero).isEmpty()?null:e.genero.trim(),availability.state(),availability.reason(),skills.get(e.employeeId)==null?null:skills.get(e.employeeId).source));
         }
         people.sort(Comparator.comparing((Person p)->normalize(p.name)).thenComparing(p->p.id));
         Map<UUID,Place> placeByPost = placesOf(postsAhead.values().stream().flatMap(Set::stream).collect(Collectors.toSet()));
@@ -395,7 +420,7 @@ public class HumanResourcesResource {
     private static List<Option> options(Map<String,String> values) {
         return values.entrySet().stream().map(e->new Option(e.getKey(),e.getValue())).sorted(Comparator.comparing(Option::label)).toList();
     }
-    private static List<Skill> skills(EmployeeSkillSnapshot s) {
+    private static List<Skill> skills(EmployeeSkills s) {
         if(s==null)return List.of();
         return List.of(new Skill("ACCESS","Control de acceso",s.skillAccess), new Skill("PATROL","Patrullas operativas",s.skillPatrol),
             new Skill("CRITERION","Criterio operativo",s.skillObservation),new Skill("TACTICAL","Condición táctica",s.skillTactical),

@@ -130,6 +130,21 @@ class ConsoleRecurrenceTest {
         assertEquals(2L, r.point());
     }
 
+    /** Un relevo tardío con dos fotos rechazadas es un solo caso, y en la lista queda su incumplimiento; el de otro agente es otro. */
+    @Test
+    void unRelevoConVariosRegistrosCuentaUnaSolaVez() {
+        UUID assignment = UUID.randomUUID();
+        String mine = ConsoleRecurrenceResource.reliefKey(assignment, A), other = ConsoleRecurrenceResource.reliefKey(assignment, B);
+        assertNotEquals(mine, other);
+        var events = List.of(new ConsoleRecurrenceResource.Event(mine, POINT, POST, "Cli", A, "Ana", "REV-1", NOW),
+            new ConsoleRecurrenceResource.Event(mine, POINT, POST, "Cli", A, "Ana", "VIS-1", NOW),
+            new ConsoleRecurrenceResource.Event(mine, POINT, POST, "Cli", A, "Ana", "VIS-2", NOW),
+            new ConsoleRecurrenceResource.Event(other, POINT, POST, "Cli", B, "Beto", "VIS-3", NOW));
+        var r = ConsoleRecurrenceResource.build("Consigna", "Relevo", 30, NOW, NOW, "cli", POINT, POST, A, "Ana", events);
+        assertEquals(1L, r.post()); assertEquals(List.of("REV-1"), r.cases().stream().map(ConsoleRecurrenceResource.Case::code).toList());
+        assertEquals(2L, ConsoleRecurrenceResource.build("Consigna", "Relevo", 30, NOW, NOW, "cli", POINT, POST, A, "Ana", events, true).post());
+    }
+
     @Test
     void missingEntityIsNotApplicableAndNoHistoryIsZero() {
         var none = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, null, POINT, null, null, null, List.of());

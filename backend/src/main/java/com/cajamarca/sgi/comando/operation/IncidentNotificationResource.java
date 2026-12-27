@@ -238,6 +238,11 @@ public class IncidentNotificationResource {
                     || !Objects.equals(text(previous,"pointId"),text(body,"pointId"))
                     || !Objects.equals(text(previous,"postId"),text(body,"postId")))
                 throw new BadRequestException("La cobertura ya aplicada no puede cambiarse desde el incidente; use Asignaciones para otra reasignación.");
+            // El colaborador involucrado es la persona reemplazada en Asignaciones.
+            if (previous.path("collaboratorIds").size() == 1 && !previous.path("collaboratorIds").equals(body.path("collaboratorIds")))
+                throw new BadRequestException("La cobertura ya se aplicó; no se puede cambiar el colaborador involucrado desde el incidente.");
+            if (previous.path("sanction").asBoolean(false) != body.path("sanction").asBoolean(false))
+                throw new BadRequestException("La cobertura ya se aplicó; no se puede cambiar la decisión de sanción del incidente.");
             body.put("coverageAssignmentId", appliedAssignmentId);
             body.put("coverageAppliedAt", text(previous,"coverageAppliedAt"));
             if (previous.has("coverageReplacedEmployeeId"))
@@ -556,12 +561,15 @@ public class IncidentNotificationResource {
               end
             from incident_notification i
             join operational_assignment a on a.instance_country_id=i.instance_country_id
-              and a.id=case when cast(i.payload_json as jsonb)->>'nonComplianceId' ~ '^RELEVO:[0-9a-fA-F-]{36}$'
-                then cast(substring(cast(i.payload_json as jsonb)->>'nonComplianceId' from 8) as uuid) end
+              and a.id=case when cast(i.payload_json as jsonb)->>'nonComplianceId' ~ '^RELEVO:[0-9a-fA-F-]{36}(:|$)'
+                then cast(substring(cast(i.payload_json as jsonb)->>'nonComplianceId' from 8 for 36) as uuid) end
             join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
             left join operator_relief_submission s on s.instance_country_id=a.instance_country_id and s.assignment_id=a.id
-            where i.instance_country_id=:tenant and i.id in (:ids)
-            """.formatted(late, assigned, NonComplianceResource.reliefLateExpired("now()"), late, assigned, NonComplianceResource.reliefLateExpired("now()")))
+              and s.employee_id=coalesce(a.actual_employee_id,a.employee_id)
+            where i.instance_country_id=:tenant and i.id in (:ids) and %s
+            """.formatted(late, assigned, NonComplianceResource.reliefLateExpired("now()"), late, assigned, NonComplianceResource.reliefLateExpired("now()"),
+                // Si el turno pasó a otro agente, el estado de hoy es del nuevo: el incidente conserva el título con que se emitió.
+                NonComplianceResource.aboutCurrentAgent("(" + NonComplianceResource.INCIDENT_AGENTS + ")")))
             .setParameter("tenant", tenantId).setParameter("ids", ids).getResultList();
         Map<UUID, ReliefCopy> out = new HashMap<>();
         for (Object[] row : rows) {

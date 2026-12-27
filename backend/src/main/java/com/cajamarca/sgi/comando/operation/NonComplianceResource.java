@@ -87,19 +87,26 @@ public class NonComplianceResource {
                        * de tramo que ya ocurrió; los mismos que el Historial del caso (ConsoleCaseResource.reliefStages).
                        */
                       Instant openedAt, Instant changedAt,
+                      /** Solo relevos de un turno reasignado: las faltas ya gestionadas de los otros agentes de ese turno, que comparten esta fila. */
+                      List<PreviousCase> previous,
+                      /** Solo relevo registrado tarde: motivo de «(con obs)» (la tardanza y los activos dañados o no encontrados). */
+                      String observationReason,
                       /** Solo en la página: incidente más reciente emitido desde el incumplimiento (null si no tiene). */
                       LinkedIncident incident) {
-        Row withTimes(Instant opened, Instant changed) {
+        Row withTimes(Instant opened, Instant changed, String reason) {
             return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
                 clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
-                title, label, shiftClosed, opened, changed, incident);
+                title, label, shiftClosed, opened, changed, previous, reason, incident);
         }
         Row withIncident(LinkedIncident linked) {
             return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
                 clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
-                title, label, shiftClosed, openedAt, changedAt, linked);
+                title, label, shiftClosed, openedAt, changedAt, previous, observationReason, linked);
         }
     }
+
+    /** Falta ya gestionada de otro agente en el mismo turno: a quién se notificó y con qué incidente. */
+    public record PreviousCase(String incidentId, String code, String employeeName) {}
 
     record Range(Instant start, Instant end) {}
 
@@ -182,47 +189,154 @@ public class NonComplianceResource {
     static final String LATE_OR_MISSING_RELIEF_WHERE = UNREGISTERED_RELIEF_WHERE.replace(NO_RELIEF_SUBMISSION, "")
         + " and (rl.sent_at is null or rl.sent_at>" + RELIEF_DEADLINE + ")";
 
+    /** Agente que tiene hoy el turno. */
+    private static final String CURRENT_AGENT = "coalesce(a.actual_employee_id,a.employee_id)";
+    /**
+     * El incidente ({@code ids}: sus colaboradores, un arreglo jsonb) es del agente que tiene hoy el turno. No lo es si nombra a otro
+     * y al actual lo asignaron con el turno ya empezado: entonces la falta notificada es del anterior.
+     */
+    static String aboutCurrentAgent(String ids) {
+        return "(" + ids + "='[]'::jsonb or " + ids + " @> to_jsonb(cast(" + CURRENT_AGENT + " as text)) or " + ASSIGNED_SINCE + "<=sh.starts_at)";
+    }
+    /** Colaboradores del incidente {@code i}; arreglo vacío si no los trae. */
+    public static final String INCIDENT_AGENTS = "case when jsonb_typeof(cast(i.payload_json as jsonb)->'collaboratorIds')='array'"
+        + " then cast(i.payload_json as jsonb)->'collaboratorIds' else '[]'::jsonb end";
+    /**
+     * Incidentes ya emitidos (no borrador) desde los relevos, agrupados una sola vez por asignación; de cada caso, el más reciente.
+     * Un relevo tiene un caso por agente que falló: «RELEVO:asignación» el primero y «RELEVO:asignación:agente» los siguientes.
+     */
+    private static final String RELIEF_INCIDENTS = """
+        left join (select split_part(q.nc,':',2) as assignment, jsonb_agg(jsonb_build_object('nc',q.nc,'id',q.id,'code',q.code,'codes',q.codes,'ids',q.ids,'at',q.created_at)) as items
+            from (select distinct on (cast(i.payload_json as jsonb)->>'nonComplianceId') cast(i.payload_json as jsonb)->>'nonComplianceId' as nc, i.id, i.code, i.created_at,
+                         string_agg(i.code,' ') over (partition by cast(i.payload_json as jsonb)->>'nonComplianceId') as codes,
+                         """ + INCIDENT_AGENTS + """
+         as ids
+                    from incident_notification i
+                   where i.instance_country_id=:tenant and i.status<>'DRAFT' and i.payload_json like '%"nonComplianceId"%'
+                   order by cast(i.payload_json as jsonb)->>'nonComplianceId', i.updated_at desc) q
+           where q.nc like 'RELEVO:%'
+           group by 1) ri on ri.assignment=cast(a.id as text)
+        """;
+    /** Incidente {@code x} del agente actual, o de su propio caso «RELEVO:asignación:agente» aunque en el formulario pusieran a otro. */
+    private static final String CASE_OF_CURRENT_AGENT = "(" + aboutCurrentAgent("(x->'ids')") + " or x->>'nc'='RELEVO:'||a.id||':'||" + CURRENT_AGENT + ")";
+    /** Agente notificado en el incidente {@code x}. */
+    private static final String NOTIFIED_AGENT = "case when x->'ids'->>0 ~ '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' then cast(x->'ids'->>0 as uuid) end";
+    /**
+     * Faltas de cada relevo: una por incidente emitido y, si el agente actual también falló y ningún incidente es suyo, la de su
+     * falta. {@code managed}: solo queda por su incidente y se muestra a nombre del agente notificado.
+     */
+    private static final String RELIEF_CASES = """
+          select it.nc, it.code, it.agent, me.full_name, me.identification_number, not (rf.own and it.mine) as managed,
+                 (select min(coalesce(rv.executed_at,r.received_at)) from operator_relief_submission r
+                    left join relief_event rv on rv.id=r.id and rv.instance_country_id=r.instance_country_id
+                   where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id and r.employee_id=it.agent) as sent_at, it.at
+            from (select x->>'nc' as nc, x->>'code' as code, cast(x->>'at' as timestamptz) as at,
+                         """ + NOTIFIED_AGENT + " as agent, " + CASE_OF_CURRENT_AGENT + """
+         as mine
+                    from jsonb_array_elements(ri.items) x) it
+            left join employee_operational_snapshot me on me.instance_country_id=a.instance_country_id and me.employee_id=it.agent
+          union all
+          select 'RELEVO:'||a.id||case when exists(select 1 from jsonb_array_elements(ri.items) x where x->>'nc'='RELEVO:'||a.id)
+                   then ':'||""" + CURRENT_AGENT + """
+         else '' end, null, null, null, null, false, null, null
+           where rf.own and not exists(select 1 from jsonb_array_elements(ri.items) x where """ + CASE_OF_CURRENT_AGENT + """
+        )
+        """;
+    /** Todas las faltas del turno (alias gi), una por agente: solo para las reincidencias, donde cada una es de quien la cometió. */
+    private static final String EVERY_RELIEF_CASE = " cross join lateral (" + RELIEF_CASES + ") gi ";
+    /**
+     * La bandeja muestra una sola fila por turno (alias gi), que se actualiza: la falta de quien lo tiene hoy o, si no falló, la última
+     * gestionada. Las demás van en {@link #PREVIOUS_CASES} y en el Historial.
+     */
+    private static final String CURRENT_RELIEF_CASE = " cross join lateral (select * from (" + RELIEF_CASES + ") c order by c.managed, c.at desc nulls first, c.nc desc fetch first row only) gi ";
+    /** Faltas ya gestionadas del mismo turno que no son la de la fila, de la más antigua a la más reciente (JSON); null si no hay. */
+    private static final String PREVIOUS_CASES = "(select cast(jsonb_agg(jsonb_build_object('id',x->>'id','code',x->>'code','codes',x->>'codes','agent',coalesce(nullif(me.full_name,''),'Agente sin ficha')) order by cast(x->>'at' as timestamptz), x->>'nc') as text)"
+        + " from jsonb_array_elements(ri.items) x left join employee_operational_snapshot me on me.instance_country_id=a.instance_country_id and me.employee_id=" + NOTIFIED_AGENT
+        + " where x->>'nc'<>gi.nc)";
+    /** Etiqueta del relevo que solo sigue en la lista porque ya se gestionó con un incidente. */
+    static final String MANAGED_LABEL = "Gestionado con incidente";
+    /** Turnos que la Consola evalúa: de sus compañías, ya empezados y dentro del período. */
+    private static final String RELIEF_SCOPE = "where a.instance_country_id=:tenant and pt.company_id in (:companies)"
+        + " and sh.starts_at>=:start and sh.starts_at<:end and sh.starts_at<:reliefDue";
+    /**
+     * {@code rf.own}: el relevo es falta del agente que tiene hoy el turno (la regla de siempre, con la tolerancia de cobertura
+     * tardía). Lo ya gestionado con un incidente sigue en la lista ({@link #RELIEF_CASES}): no desaparece porque se reasigne el turno.
+     */
+    private static final String RELIEF_FAULT_LATERAL = " cross join lateral (select " + LATE_OR_MISSING_RELIEF_WHERE.strip().substring("where ".length())
+        + " and (" + ASSIGNED_SINCE + "<=sh.starts_at or " + ASSIGNED_SINCE + "<:lateCoverageDue) as own) rf ";
+    /** {@code own} en la falta del agente actual; {@code managed} en el caso que queda por su incidente. */
+    private static String fault(String own, String managed) { return "case when gi.managed then " + managed + " else " + own + " end"; }
+    private static final String RELIEF_COLUMNS = COLUMNS.replace("coalesce(a.actual_employee_id,a.employee_id), e.full_name, e.identification_number",
+        fault("coalesce(a.actual_employee_id,a.employee_id)", "gi.agent") + ", " + fault("e.full_name", "gi.full_name") + ", "
+            + fault("e.identification_number", "gi.identification_number"));
+    /** El mismo agente notificado sí envió su relevo a tiempo (por ejemplo, el teléfono lo sincronizó después de emitido el incidente). */
+    private static final String MANAGED_ON_TIME = "(gi.sent_at is not null and (gi.sent_at<=sh.starts_at or a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id)=gi.agent))";
+    static final String MANAGED_ON_TIME_TITLE = "Relevo registrado a tiempo";
+    private static final String MANAGED_TITLE = "case when " + MANAGED_ON_TIME + " then '" + MANAGED_ON_TIME_TITLE + "' when gi.sent_at is not null then 'Relevo registrado tarde' when sh.ends_at<=:now or "
+        + reliefLateExpired(":now") + " then 'Relevo no realizado' else 'Relevo no registrado' end";
+    private static final String MANAGED_DETAIL = "case when " + MANAGED_ON_TIME + " then 'Registró el relevo a las '||to_char(gi.sent_at at time zone 'America/Guayaquil','HH24:MI')"
+        + "||', a tiempo. Tiene emitido el incidente '||gi.code||'.' else case when gi.sent_at is not null"
+        + " then 'Registró el relevo a las '||to_char(gi.sent_at at time zone 'America/Guayaquil','HH24:MI')||', después de la hora límite.'"
+        + " else 'No se registró el relevo al iniciar el turno.' end||' Gestionado con el incidente '||gi.code"
+        + "||case when a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id)<>gi.agent"
+        + " then '; después el turno se asignó a '||coalesce(nullif(e.full_name,''),'otro agente') else '' end||'.' end";
+
+    /**
+     * Turno de una falta ({@code fault}: su tabla) sobre la asignación {@code a}: como {@link #BASE}, pero {@code e} es quien la
+     * cometió, no quien tiene hoy el turno (pudieron reasignarlo después).
+     */
+    public static String faultBase(String fault) {
+        return BASE.substring(BASE.indexOf("join shift_occurrence")).replace("e.employee_id=" + CURRENT_AGENT, "e.employee_id=" + fault + ".employee_id");
+    }
+    private static String faultColumns(String fault) { return COLUMNS.replace(CURRENT_AGENT, fault + ".employee_id"); }
+    /** La falta ya tiene un incidente emitido: sigue en la lista aunque después reasignen el turno. */
+    public static String hasIncident(String kind, String id) {
+        return "exists(select 1 from incident_notification i where i.instance_country_id=a.instance_country_id and i.status<>'DRAFT'"
+            + " and i.payload_json like '%\"nonComplianceId\"%' and cast(i.payload_json as jsonb)->>'nonComplianceId'='" + kind + ":'||" + id + ")";
+    }
+
     /* Sin relevo registrado en el turno, la patrulla y la consigna no se listan: lo único que se penaliza y se muestra es el relevo. */
-    static final String SQL = """
+    private static String sql(String cases) { return """
         select * from (
-          select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
-                 case when %12$s is not null then 'Registró el relevo a las '||to_char(%12$s at time zone 'America/Guayaquil','HH24:MI')||', después de la hora límite.'
+          select gi.nc, 'RELEVO', %14$s, sh.starts_at, sh.ends_at,
+                 case when gi.managed then %15$s
+                      when %12$s is not null then 'Registró el relevo a las '||to_char(%12$s at time zone 'America/Guayaquil','HH24:MI')||', después de la hora límite.'
                       when %6$s>sh.starts_at then 'Asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
                       else 'No se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar),
-                 case when %12$s is not null then 'Relevo registrado tarde' when %6$s>sh.starts_at then 'Asignación tardía' when sh.ends_at<=:now or %10$s then 'Relevo no realizado' else 'Relevo no registrado' end,
-                 case when %12$s is not null then 'Registrado tarde' when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when %10$s then 'Puesto sin cobertura' else 'Sigue sin registro' end,
-                 (sh.ends_at<=:now)
+                 case when gi.managed then %19$s when %12$s is not null then 'Relevo registrado tarde' when %6$s>sh.starts_at then 'Asignación tardía' when sh.ends_at<=:now or %10$s then 'Relevo no realizado' else 'Relevo no registrado' end,
+                 case when gi.managed then '%16$s' when %12$s is not null then 'Registrado tarde' when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when %10$s then 'Puesto sin cobertura' else 'Sigue sin registro' end,
+                 (sh.ends_at<=:now), %26$s
           %2$s
           %13$s
-          %11$s
-            and (%6$s<=sh.starts_at or %6$s<:lateCoverageDue)
+          %17$s
+          %18$s
           union all
           select 'CONSIGNA:'||cc.id, 'CONSIGNA', %1$s, coalesce(cc.occurred_at,cc.created_at), sh.ends_at,
                  'Consigna '||c.code||' · '||c.title||coalesce(' · '||nullif(cc.comment,''),''), sn.id, sn.status,
-                 'Consigna no cumplida', 'Consigna no cumplida', (sh.ends_at<=:now)
+                 'Consigna no cumplida', 'Consigna no cumplida', (sh.ends_at<=:now), null
           from consignment_compliance cc
           join consignment c on c.id=cc.consignment_id and c.instance_country_id=cc.instance_country_id
           join operational_assignment a on a.id=cc.assignment_id and a.instance_country_id=cc.instance_country_id
           %3$s
           left join sanction sn on sn.instance_country_id=cc.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=cc.id
           where cc.instance_country_id=:tenant and cc.result='NO_CUMPLIDA' and pt.company_id in (:companies)
-            and %7$s
+            and (%7$s or %24$s)
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
             and coalesce(cc.occurred_at,cc.created_at)>=:start and coalesce(cc.occurred_at,cc.created_at)<:end
           union all
-          select 'PATRULLA:'||o.id, 'PATRULLA', %1$s, o.window_start, o.window_end,
+          select 'PATRULLA:'||o.id, 'PATRULLA', %20$s, o.window_start, o.window_end,
                  'No ejecutó la patrulla "'||pd.name||'" programada en ese horario.', sn.id, sn.status,
-                 'Patrulla omitida', 'Patrulla omitida', (o.window_end<=:now)
+                 'Patrulla omitida', 'Patrulla omitida', (o.window_end<=:now), null
           from operator_shift_patrol_omission o
           join patrol_definition pd on pd.id=o.patrol_definition_id and pd.instance_country_id=o.instance_country_id
           join operational_assignment a on a.id=o.assignment_id and a.instance_country_id=o.instance_country_id
-          %3$s
+          %21$s
           left join sanction sn on sn.instance_country_id=o.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=o.id
           where o.instance_country_id=:tenant and pt.company_id in (:companies) and o.window_start>=:start and o.window_start<:end
-            and %8$s
+            and (%8$s or %25$s)
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
           union all
-          select 'PATRULLA_INCOMPLETA:'||pe.id, 'PATRULLA_INCOMPLETA', %1$s, pe.started_at, coalesce(pe.finished_at,sh.ends_at),
+          select 'PATRULLA_INCOMPLETA:'||pe.id, 'PATRULLA_INCOMPLETA', %22$s, pe.started_at, coalesce(pe.finished_at,sh.ends_at),
                  case when %9$s then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y la cerró sin registrar ningún hito.'
                       when pe.result='INCOMPLETA' then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no completó todos los hitos.'
                       when pe.result='NO_EJECUTADA' then 'La patrulla "'||coalesce(pd.name,'sin nombre')||'" quedó registrada como no ejecutada.'
@@ -230,20 +344,22 @@ public class NonComplianceResource {
                  cast(null as uuid), cast(null as varchar),
                  case when %9$s then 'Patrulla omitida' else 'Patrulla incompleta' end,
                  case when %9$s then 'Patrulla omitida' else 'Patrulla incompleta' end,
-                 (coalesce(pe.finished_at,sh.ends_at)<=:now)
+                 (coalesce(pe.finished_at,sh.ends_at)<=:now), null
           from patrol_execution pe
           left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
           left join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id,pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
           join operational_assignment a on a.id=pe.assignment_id and a.instance_country_id=pe.instance_country_id
-          %3$s
+          %23$s
           where pe.instance_country_id=:tenant and pt.company_id in (:companies)
             and (pe.result in ('INCOMPLETA','NO_EJECUTADA') or (pe.result is null and sh.ends_at<:now))
             and pe.started_at>=:start and pe.started_at<:end
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         ) x order by 16 desc limit %4$d
-        """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE, ASSIGNED_SINCE,
+        """.formatted(faultColumns("cc"), BASE, faultBase("cc"), LIMIT, UNREGISTERED_RELIEF_WHERE, ASSIGNED_SINCE,
             reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"), OMITTED_PATROL_EXECUTION, reliefLateExpired(":now"),
-            LATE_OR_MISSING_RELIEF_WHERE, "rl.sent_at", RELIEF_SENT_LATERAL);
+            "", "rl.sent_at", RELIEF_SENT_LATERAL, RELIEF_COLUMNS, MANAGED_DETAIL, MANAGED_LABEL, RELIEF_FAULT_LATERAL + RELIEF_INCIDENTS + cases, RELIEF_SCOPE, MANAGED_TITLE,
+            faultColumns("o"), faultBase("o"), faultColumns("pe"), faultBase("pe"), hasIncident("CONSIGNA", "cc.id"), hasIncident("PATRULLA", "o.id"), PREVIOUS_CASES); }
+    static final String SQL = sql(CURRENT_RELIEF_CASE);
 
     /**
      * Columnas de la unión (SQL). Título y etiqueta dicen lo mismo con otras palabras: turno en curso sin relevo =
@@ -253,7 +369,7 @@ public class NonComplianceResource {
      */
     static final String PAGE_COLUMNS = "id,kind,assignment_id,employee_id,employee_name,employee_identification,company_id,company_name,"
         + "company_code,client_name,city,point_id,point_name,post_id,post_name,expected_from,expected_to,detail,sanction_id,sanction_status,"
-        + "title,label,shift_closed";
+        + "title,label,shift_closed,previous";
     /** Código como lo arma la pantalla (NON_COMPLIANCE en ConsolaMonitor.tsx), para la búsqueda de texto. */
     static final String KIND_CODE = "case kind when 'RELEVO' then 'REV' when 'CONSIGNA' then 'CNS' when 'PATRULLA' then 'PAT' else 'PTI' end";
     static final String RESPONSIBLE = "coalesce(nullif(employee_name,''),'Agente sin ficha')";
@@ -283,9 +399,16 @@ public class NonComplianceResource {
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
         "point_name", "post_name", RESPONSIBLE, CONSOLE_STATUS,
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
-            + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE + ")");
+            + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE
+            // Por el agente anterior o su incidente se llega a la fila del turno, que ahora muestra al agente actual.
+            + ",(select string_agg((v->>'codes')||' '||(v->>'agent'),' ') from jsonb_array_elements(cast(previous as jsonb)) v))");
     /** Unión de los tipos sin el orden ni el tope del listado. El título y la etiqueta ya vienen calculados. */
-    public static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by")).stripTrailing();
+    public static final String UNION = union(SQL);
+    /** Igual, con una fila por cada agente que falló en el turno: las reincidencias cuentan la falta de cada uno. */
+    static final String UNION_BY_AGENT = union(sql(EVERY_RELIEF_CASE));
+    private static String union(String sql) {
+        return sql.substring(sql.indexOf("select * from (") + "select * from (".length(), sql.lastIndexOf(") x order by")).stripTrailing();
+    }
 
     /**
      * Página de Incumplimientos con el total real (sin el tope de 1000 del listado). Ordena como la pantalla, para que pueda
@@ -368,7 +491,7 @@ public class NonComplianceResource {
         List<Object[]> rows = em.createNativeQuery("select 'RELEVO:'||a.id, 'RELEVO', " + COLUMNS.replaceAll("\\s+", " ")
                 + ", sh.starts_at, sh.ends_at, 'Alerta preventiva: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')"
                 + "||' y aún no se registra el relevo.', cast(null as uuid), cast(null as varchar), "
-                + "'Relevo tardío', 'Sin registro desde T−10', false "
+                + "'Relevo tardío', 'Sin registro desde T−10', false, cast(null as text) "
                 + BASE + " where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null"
                 + " and pt.company_id in (:companies) and sh.starts_at>:now and sh.starts_at<=:windowEnd"
                 + NO_RELIEF_SUBMISSION
@@ -400,16 +523,26 @@ public class NonComplianceResource {
         return new Row(str(x[0]), str(x[1]), uuid(x[2]), uuid(x[3]), str(x[4]), str(x[5]),
             uuid(x[6]), str(x[7]), str(x[8]), str(x[9]), str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]),
             instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19]),
-            str(x[20]), str(x[21]), bool(x[22]), null, null, null);
+            str(x[20]), str(x[21]), bool(x[22]), null, null, previous(str(x[23])), null, null);
+    }
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+    private static List<PreviousCase> previous(String json) {
+        if (json == null) return List.of();
+        List<PreviousCase> out = new ArrayList<>();
+        try {
+            for (var x : JSON.readTree(json)) out.add(new PreviousCase(x.path("id").asText(), x.path("code").asText(), x.path("agent").asText()));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException(e); }
+        return out;
     }
 
     /** Pone a cada relevo la hora en que empezó y la de su último cambio de tramo, con las reglas del Historial del caso. */
     List<Row> withReliefTimes(List<Row> rows, Instant now) {
-        List<UUID> ids = rows.stream().filter(r -> "RELEVO".equals(r.kind()) && r.assignmentId() != null).map(Row::assignmentId).distinct().toList();
-        Map<UUID, ConsoleCaseResource.ReliefTimes> times = ConsoleCaseResource.reliefTimes(em, tenant.instanceCountryId(), ids, now, ZONE);
+        Map<String, ConsoleCaseResource.ReliefTimes> times = ConsoleCaseResource.reliefTimesByAgent(em, tenant.instanceCountryId(),
+            rows.stream().filter(r -> "RELEVO".equals(r.kind()) && r.assignmentId() != null).toList(), now, ZONE);
         return rows.stream().map(r -> {
-            ConsoleCaseResource.ReliefTimes x = "RELEVO".equals(r.kind()) ? times.get(r.assignmentId()) : null;
-            return x == null ? r : r.withTimes(x.openedAt(), x.changedAt());
+            ConsoleCaseResource.ReliefTimes x = times.get(r.id());
+            return x == null ? r : r.withTimes(x.openedAt(), x.changedAt(),
+                MANAGED_ON_TIME_TITLE.equals(r.title()) ? null : x.observationReason());
         }).toList();
     }
 

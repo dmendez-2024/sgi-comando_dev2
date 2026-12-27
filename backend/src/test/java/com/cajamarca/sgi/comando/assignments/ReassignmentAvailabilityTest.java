@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 class ReassignmentAvailabilityTest {
     private static final ZoneId ZONE=ZoneId.of("America/Guayaquil");
+    @Inject com.cajamarca.sgi.comando.smc.SkillProfiles skillProfiles;
     @Inject TenantContext tenant;
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
@@ -63,6 +64,98 @@ class ReassignmentAvailabilityTest {
         assertTrue(events.stream().anyMatch(e->f.original.employeeId.equals(e.originalEmployeeId)&&f.replacement.employeeId.equals(e.newEmployeeId)&&"Primera sustitución".equals(e.reason)));
         assertTrue(events.stream().anyMatch(e->f.replacement.employeeId.equals(e.originalEmployeeId)&&f.third.employeeId.equals(e.newEmployeeId)&&"Segunda sustitución".equals(e.reason)));
         assertTrue(events.stream().allMatch(e->"reassignment-test".equals(e.actorUsername)&&e.occurredAt!=null));
+    }
+
+    /** Paso como se lee: tipo, quién, agente, agente anterior, motivo. */
+    private static String line(AssignmentHistory.Step s){return s.kind()+"|"+s.actor()+"|"+s.agentName()+"|"+s.previousAgentName()+(s.sameAgent()?" (el mismo)":"")+"|"+s.reason();}
+    private static List<String> lines(List<AssignmentHistory.Step> steps){return steps.stream().map(ReassignmentAvailabilityTest::line).toList();}
+
+    @Test @TestTransaction
+    void elHistorialDiceQuienAsignoCadaVezYQuienTeniaElTurno() {
+        Fixture f=fixture(today()); AssignmentResource r=resource(f); UUID t=tenant.instanceCountryId();
+        // Los usuarios guardados son correos: el historial dice el nombre de la persona.
+        EmployeeOperationalSnapshot planner=employee(f.company,"Ana Planificadora");planner.corporateEmail="publisher";
+        EmployeeOperationalSnapshot editor=employee(f.company,"Luis Coordinador");editor.corporateEmail="reassignment-test";em.flush();
+        String initial="INITIAL|Ana Planificadora|Original|null|null";
+        assertEquals(List.of(initial),lines(r.compatibilityDetails(f.assignment.id).history()));
+
+        reassign(r,f,f.replacement,"Permiso médico");
+        reassign(r,f,f.third,"Segunda sustitución");
+        List<String> published=List.of("REASSIGNMENT|Luis Coordinador|Tercero|Reemplazo|Segunda sustitución",
+            "REASSIGNMENT|Luis Coordinador|Reemplazo|Original|Permiso médico",initial);
+        var history=r.compatibilityDetails(f.assignment.id).history();
+        assertEquals(published,lines(history));
+        assertEquals(f.assignment.assignedAt,history.getLast().at());
+
+        // El cambio propuesto en un Borrador va primero y no se confunde con la asignación inicial.
+        OperationalAssignmentEntity draft=new OperationalAssignmentEntity();draft.id=f.assignment.id;draft.actualEmployeeId=f.original.employeeId;
+        draft.assignedByUsername="reassignment-test";draft.assignedAt=Instant.now();
+        assertEquals("DRAFT|Luis Coordinador|Original|Tercero|null",line(AssignmentHistory.steps(em,t,f.assignment,draft).getFirst()));
+        assertEquals(published,lines(AssignmentHistory.steps(em,t,f.assignment,draft)).subList(1,4));
+        assertEquals(List.of("DRAFT|Luis Coordinador|Original|null|null"),lines(AssignmentHistory.steps(em,t,null,draft)),"turno vacío en lo publicado");
+    }
+
+    @Test @TestTransaction
+    void elHistorialDistingueElSorteoElTurnoCubiertoYLoQueNoTieneRegistro() {
+        Fixture f=fixture(today()); UUID t=tenant.instanceCountryId(); OperationalAssignmentEntity a=f.assignment; Instant base=Instant.now().minusSeconds(600);
+        // Sin asignación inicial: se cubrió un turno vacío, luego el sorteo lo cambió y alguien volvió a guardar al mismo agente.
+        a.employeeId=null;a.assignedByUsername=null;a.assignedAt=null;a.actualEmployeeId=f.replacement.employeeId;a.actualAssignedByUsername="qa";a.actualAssignedAt=base.plusSeconds(120);em.flush();
+        event(f,"POST_PUBLICATION_ASSIGNMENT",null,f.original,"qa",base);
+        event(f,"POSITION_DRAW_APPLIED",f.original,f.replacement,"SISTEMA:SORTEO",base.plusSeconds(60));
+        event(f,"REASSIGNMENT_CREATED",f.replacement,f.replacement,"qa",base.plusSeconds(120));
+        assertEquals(List.of("REASSIGNMENT|qa|Reemplazo|Reemplazo (el mismo)|null","REASSIGNMENT|SGI|Reemplazo|Original|null","LATER|qa|Original|null|null"),
+            lines(AssignmentHistory.steps(em,t,a,null)));
+        assertEquals(2,AssignmentHistory.moves(em,t,a.id).size(),"la Consola no cuenta el sorteo");
+        // Datos anteriores a los registros: queda lo que dice la fila.
+        a.actualEmployeeId=f.third.employeeId;a.actualAssignedByUsername=null;a.reassignmentReason="Mal asignado";em.flush();
+        assertEquals("REASSIGNMENT|—|Tercero|Reemplazo|Mal asignado",line(AssignmentHistory.steps(em,t,a,null).getFirst()));
+    }
+
+    @Test @TestTransaction
+    void elHistorialDiceQuienRetiroAlAgenteYQuienCubrioDespues() {
+        Fixture f=fixture(today()); UUID t=tenant.instanceCountryId(); Instant base=Instant.now().minusSeconds(600);
+        // Luis retira al agente de la programación y Eva cubre el turno con una fila nueva.
+        f.assignment.status="REMOVED";em.flush();
+        OperationalAssignmentEntity cover=new OperationalAssignmentEntity();cover.instanceCountryId=t;cover.assignmentPlanId=f.plan.id;cover.shiftOccurrenceId=f.shift.id;
+        cover.actualEmployeeId=f.third.employeeId;cover.status="POST_PUBLISH_ASSIGNED";cover.actualAssignedByUsername="eva";cover.actualAssignedAt=base.plusSeconds(60);cover.persist();em.flush();
+        event(f,"ADELANTO_RELEASED",f.original,null,"luis",base);
+        event(f,"POST_PUBLICATION_ASSIGNMENT",null,f.third,"eva",base.plusSeconds(60));
+        List<String> expected=List.of("LATER|eva|Tercero|Original|null","RELEASED|luis|Original|null|null","INITIAL|publisher|Original|null|null");
+        assertEquals(expected,lines(AssignmentHistory.steps(em,t,cover,null)));
+        assertEquals("luis",AssignmentHistory.moves(em,t,cover.id).getFirst().releasedBy());
+        assertEquals(expected,lines(AssignmentHistory.steps(em,t,f.assignment,null)),"la fila retirada no inventa un cambio");
+    }
+
+    @Test @TestTransaction
+    void unaPropuestaSobreUnTurnoLiberadoConservaSuHistorial() {
+        Fixture f=fixture(today()); UUID t=tenant.instanceCountryId();
+        f.assignment.status="REMOVED";em.flush();
+        OperationalAssignmentEntity draft=new OperationalAssignmentEntity();draft.assignmentPlanId=f.plan.id;draft.shiftOccurrenceId=f.shift.id;
+        draft.actualEmployeeId=f.third.employeeId;draft.assignedByUsername="eva";draft.assignedAt=Instant.now();
+        assertEquals(List.of("DRAFT|eva|Tercero|null|null"),lines(AssignmentHistory.steps(em,t,null,draft)),"retirado antes de publicar");
+        event(f,"ADELANTO_RELEASED",f.original,null,"luis",Instant.now().minusSeconds(600));
+        assertEquals(List.of("DRAFT|eva|Tercero|null|null","RELEASED|luis|Original|null|null","INITIAL|publisher|Original|null|null"),
+            lines(AssignmentHistory.steps(em,t,null,draft)));
+    }
+
+    @Test @TestTransaction
+    void laLiberacionPorTransferenciaCuentaSoloSiYaEstabaPublicado() {
+        Fixture f=fixture(today()); UUID t=tenant.instanceCountryId(); Instant base=Instant.now().minusSeconds(600);
+        f.assignment.status="REMOVED";em.flush();
+        OperationalAssignmentEntity cover=new OperationalAssignmentEntity();cover.instanceCountryId=t;cover.assignmentPlanId=f.plan.id;cover.shiftOccurrenceId=f.shift.id;
+        cover.actualEmployeeId=f.third.employeeId;cover.status="POST_PUBLISH_ASSIGNED";cover.actualAssignedByUsername="eva";cover.actualAssignedAt=base.plusSeconds(60);cover.persist();em.flush();
+        event(f,"ASSIGNMENT_RELEASED_FOR_EMPLOYEE_INACTIVATION",f.original,null,"SIC_RRHH",base);
+        event(f,"POST_PUBLICATION_ASSIGNMENT",null,f.third,"eva",base.plusSeconds(60));
+        assertEquals(List.of("LATER|eva|Tercero|null|null"),lines(AssignmentHistory.steps(em,t,cover,null)),"liberado cuando aún era borrador");
+        em.createNativeQuery("insert into assignment_publication select (jsonb_populate_record(null::assignment_publication, to_jsonb(p) || jsonb_build_object('id',gen_random_uuid(),'instance_country_id',cast(?1 as text),'assignment_plan_id',cast(?2 as text),'version',1,'published_at',cast(?3 as text)))).* from (select * from assignment_publication limit 1) p")
+            .setParameter(1,t.toString()).setParameter(2,f.plan.id.toString()).setParameter(3,base.minusSeconds(60).toString()).executeUpdate();
+        assertEquals(List.of("LATER|eva|Tercero|Original|null","RELEASED|SGI|Original|null|null","INITIAL|publisher|Original|null|null"),
+            lines(AssignmentHistory.steps(em,t,cover,null)));
+    }
+    private void event(Fixture f,String type,EmployeeOperationalSnapshot from,EmployeeOperationalSnapshot to,String actor,Instant at) {
+        AssignmentEventEntity e=new AssignmentEventEntity();e.instanceCountryId=tenant.instanceCountryId();e.assignmentPlanId=f.plan.id;e.assignmentId=f.assignment.id;
+        e.shiftOccurrenceId=f.shift.id;e.eventType=type;e.originalEmployeeId=from==null?null:from.employeeId;e.newEmployeeId=to==null?null:to.employeeId;
+        e.actorUsername=actor;e.payloadJson="{}";e.occurredAt=at;e.persist();em.flush();
     }
 
     @Test @TestTransaction
@@ -145,7 +238,7 @@ class ReassignmentAvailabilityTest {
         } catch(ReflectiveOperationException e){throw new AssertionError(e);}
     }
     private AssignmentResource resource(Fixture f) {
-        AssignmentResource r=new AssignmentResource(); r.tenant=tenant; r.em=em; r.mapper=mapper; r.overlapGuard=overlapGuard;
+        AssignmentResource r=new AssignmentResource();r.skillProfiles=skillProfiles; r.tenant=tenant; r.em=em; r.mapper=mapper; r.overlapGuard=overlapGuard;
         r.rolePolicy=new AssignmentRolePolicy(); r.pointResponsibilities=responsibilities;
         r.publications=publications;
         r.operationalScope=new com.cajamarca.sgi.comando.territory.OperationalScopeService(){@Override public void requireCompanyForCompanyRoles(UUID id){}};

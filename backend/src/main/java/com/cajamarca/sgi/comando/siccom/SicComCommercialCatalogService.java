@@ -115,7 +115,14 @@ public class SicComCommercialCatalogService {
       Integer minutesPerDay,
       RotationInput rotation,
       List<ShiftInput> shifts) {}
-  public record RotationInput(String code, Integer cycleLengthDays) {}
+  public record RotationInput(String code, Integer cycleLengthDays, CcaInput cca) {
+    public RotationInput(String code, Integer cycleLengthDays) { this(code, cycleLengthDays, null); }
+  }
+  /**
+   * Ciclo Completo de Asignación calculado por CRM. Con status verified_template o virtual_pool trae cycleDays,
+   * restartDay (siempre cycleDays + 1), roles y policy; con status pending solo trae status y reason.
+   */
+  public record CcaInput(String status, Integer cycleDays, Integer restartDay, Integer roles, String policy, String reason) {}
   public record ShiftInput(String code, String name, LocalTime startTime, LocalTime endTime, Integer dayMask, Boolean active) {}
 
   public record AppliedEntity(
@@ -159,6 +166,10 @@ public class SicComCommercialCatalogService {
     }
 
     String contentHash = contentHash(request);
+    // Una segunda copia del mismo evento espera aquí a que termine la primera y recibe la respuesta ya registrada.
+    entityManager.createNativeQuery("select pg_advisory_xact_lock(hashtext(?1))")
+        .setParameter(1, instanceCountryId + ":SIC_COM_EVENT:" + request.eventId())
+        .getSingleResult();
     SicComCommercialEventReceipt receipt = SicComCommercialEventReceipt.find(
         "instanceCountryId=?1 and eventId=?2", instanceCountryId, request.eventId()).firstResult();
     if (receipt != null) {
@@ -469,6 +480,15 @@ public class SicComCommercialCatalogService {
       if (cycle.cycleLengthDays == null || cycle.cycleLengthDays < 1 || cycle.cycleLengthDays > MAX_CYCLE_LENGTH_DAYS) {
         throw unprocessable("rotation.cycleLengthDays debe estar entre 1 y " + MAX_CYCLE_LENGTH_DAYS + ".");
       }
+      // El snapshot refleja el último catálogo recibido: una rotación sin cca borra el cca anterior.
+      CcaInput cca = input.rotation().cca();
+      validateCca(cca, "rotation.cca");
+      cycle.ccaStatus = cca == null ? null : blankToNull(cca.status());
+      cycle.ccaCycleDays = cca == null ? null : cca.cycleDays();
+      cycle.ccaRestartDay = cca == null ? null : cca.restartDay();
+      cycle.ccaRoles = cca == null ? null : cca.roles();
+      cycle.ccaPolicy = cca == null ? null : blankToNull(cca.policy());
+      cycle.ccaReason = cca == null ? null : blankToNull(cca.reason());
       cycle.sourceSystem = SIC_COM;
       cycle.sourceVersion = version;
       if (cycle.id == null) cycle.persist();
@@ -686,13 +706,12 @@ public class SicComCommercialCatalogService {
     for (AssignmentPlanEntity plan : plans) {
       if (!changedPlans.contains(plan.id)) continue;
       // Preserve responsible-person decisions for today, even if another agent became unavailable.
-      List<ShiftOccurrenceEntity> planShifts = ShiftOccurrenceEntity.list(
-          "instanceCountryId=?1 and postId in (select p.id from PostEntity p, PointEntity pt "
-              + "where p.pointId=pt.id and pt.companyId=?2 and p.instanceCountryId=?1) "
+      List<ShiftOccurrenceEntity> pointShifts = ShiftOccurrenceEntity.list(
+          "instanceCountryId=?1 and postId in (select p.id from PostEntity p where p.pointId=?2 and p.instanceCountryId=?1) "
               + "and startsAt>=?3 and startsAt<?4",
-          instanceCountryId, plan.companyId, plan.weekStart.atStartOfDay(OPERATING_ZONE).toInstant(),
+          instanceCountryId, point.id, plan.weekStart.atStartOfDay(OPERATING_ZONE).toInstant(),
           plan.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant());
-      if ("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronizeFrom(plan, planShifts, SIC_COM, cutoffInstant);
+      if ("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronizePointFrom(plan, point, pointShifts, SIC_COM, cutoffInstant);
       publications.capture(plan,SIC_COM,"Actualización comercial de turnos",null);
     }
   }
@@ -837,7 +856,29 @@ public class SicComCommercialCatalogService {
     if (cycleLengthDays == null || cycleLengthDays < 1 || cycleLengthDays > MAX_CYCLE_LENGTH_DAYS) {
       throw unprocessable("posts.rotation.cycleLengthDays debe estar entre 1 y " + MAX_CYCLE_LENGTH_DAYS + ".");
     }
+    validateCca(post.rotation().cca(), "posts.rotation.cca");
     validateShifts(post);
+  }
+
+  /**
+   * cca es opcional. Un cca pending no trae ciclo y no se valida: no debe hacer fallar el catálogo. En los demás
+   * estados, cycleDays (si llega) debe ser un ciclo válido y restartDay (si llega) es cycleDays + 1.
+   */
+  private void validateCca(CcaInput cca, String field) {
+    if (cca == null) return;
+    String status = blankToNull(cca.status());
+    if (status != null && status.length() > 40) throw unprocessable(field + ".status admite hasta 40 caracteres.");
+    String policy = blankToNull(cca.policy());
+    if (policy != null && policy.length() > 120) throw unprocessable(field + ".policy admite hasta 120 caracteres.");
+    if ("pending".equalsIgnoreCase(status)) return;
+    Integer cycleDays = cca.cycleDays();
+    if (cycleDays != null && (cycleDays < 1 || cycleDays > MAX_CYCLE_LENGTH_DAYS)) {
+      throw unprocessable(field + ".cycleDays debe estar entre 1 y " + MAX_CYCLE_LENGTH_DAYS + ".");
+    }
+    if (cca.restartDay() != null && (cycleDays == null || cca.restartDay() != cycleDays + 1)) {
+      throw unprocessable(field + ".restartDay debe ser cycleDays + 1.");
+    }
+    if (cca.roles() != null && cca.roles() < 1) throw unprocessable(field + ".roles debe ser mayor que cero.");
   }
 
   private boolean isElectronic(PostInput post) {

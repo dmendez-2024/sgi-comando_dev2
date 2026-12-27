@@ -1,0 +1,79 @@
+/*
+ * Detalle de una patrulla en Consignas (PatrolVisintReview.tsx), como en la diapositiva 47:
+ * «Progreso de hitos» (pasos unidos por una línea) y «Registro de ejecución» (Evento · Evidencia · Referencia).
+ */
+.cj-pilot :is(.cj-patrol-progress, .cj-patrol-log) { display: flex; flex-direction: column; gap: var(--cj-space-5); min-width: 0; margin-block: var(--cj-space-3); padding: var(--cj-space-5) var(--cj-space-6); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
+.cj-pilot :is(.cj-patrol-progress, .cj-patrol-log) :where(p, ol, ul) { margin: 0; padding: 0; list-style: none; }
+.cj-pilot :is(.cj-patrol-progress, .cj-patrol-log) h4 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-bold); }
+
+/* Progreso de hitos */
+.cj-pilot .cj-patrol-progress__header { display: flex; align-items: center; justify-content: space-between; gap: var(--cj-space-4); }
+.cj-pilot .cj-patrol-progress__count { padding: var(--cj-space-1) var(--cj-space-4); border-radius: var(--cj-radius-pill); background: var(--cj-neutral-soft); color: var(--cj-neutral-text); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); white-space: nowrap; }
+.cj-pilot .cj-patrol-progress__count--done { background: var(--cj-success-soft); color: var(--cj-success-text); }
+.cj-pilot .cj-patrol-progress__steps { display: flex; overflow-x: auto; padding-bottom: var(--cj-space-2); }
+.cj-pilot .cj-patrol-progress__step { position: relative; display: flex; flex: 1 0 var(--cj-space-12); flex-direction: column; align-items: center; gap: var(--cj-space-1); min-width: 0; padding-inline: var(--cj-space-2); text-align: center; }
+/* Línea hacia el paso anterior, de borde a borde de los círculos: verde cuando ambos pasos se registraron. */
+.cj-pilot .cj-patrol-progress__step + .cj-patrol-progress__step::before { content: ""; position: absolute; top: calc(var(--cj-icon-lg) / 2 - var(--cj-space-1) / 2); right: calc(50% + var(--cj-icon-lg) / 2); left: calc(-50% + var(--cj-icon-lg) / 2); height: var(--cj-space-1); border-radius: var(--cj-radius-pill); background: var(--cj-border); }
+.cj-pilot .cj-patrol-progress__step--done + .cj-patrol-progress__step--done::before { background: var(--cj-success-solid); }
+.cj-pilot .cj-patrol-progress__dot { display: grid; place-items: center; width: var(--cj-icon-lg); height: var(--cj-icon-lg); border-radius: var(--cj-radius-round); background: var(--cj-neutral-soft); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-bold); }
+.cj-pilot .cj-patrol-progress__step--done .cj-patrol-progress__dot { background: var(--cj-success-solid); color: var(--cj-surface); }
+.cj-pilot .cj-patrol-progress__step b { margin-top: var(--cj-space-2); color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
+.cj-pilot .cj-patrol-progress__step small { display: -webkit-box; max-width: 100%; overflow: hidden; color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+
+/* Registro de ejecución */
+.cj-pilot .cj-patrol-log__header { display: flex; align-items: center; gap: var(--cj-space-4); }
+.cj-pilot .cj-patrol-log__header h4 { flex: 1; }
+.cj-pilot .cj-patrol-log__header-icon { display: grid; place-items: center; width: var(--cj-space-10); height: var(--cj-space-10); border-radius: var(--cj-radius-md); background: var(--cj-info-soft); color: var(--cj-info-text); }
+.cj-pilot .cj-patrol-log__count { padding: var(--cj-space-1) var(--cj-space-4); border-radius: var(--cj-radius-pill); background: var(--cj-neutral-soft); color: var(--cj-neutral-text); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); white-space: nowrap; }
+.cj-pilot .cj-patrol-log__alert { display: flex; align-items: flex-start; gap: var(--cj-space-4); color: var(--cj-warning-text); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
+.cj-pilot .cj-patrol-log__alert svg { flex: none; margin-top: var(--cj-space-1); }
+
+/* Raíl · Evento · Evidencia · Referencia: la cabecera y cada fila comparten el trazado. */
+.cj-pilot .cj-patrol-log__columns,
+.cj-pilot .cj-patrol-log__row { display: grid; grid-template-columns: var(--cj-icon-md) minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--cj-space-4); }
+.cj-pilot .cj-patrol-log__columns { padding: var(--cj-space-3) var(--cj-space-4); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
+.cj-pilot .cj-patrol-log__columns span:nth-child(n + 3) { text-align: center; }
+.cj-pilot .cj-patrol-log__row { position: relative; align-items: start; padding: var(--cj-space-5) var(--cj-space-4); }
+.cj-pilot .cj-patrol-log__row + .cj-patrol-log__row { border-top: var(--cj-border-width) solid var(--cj-border-subtle); }
+
+/* Línea de tiempo: punto verde y la línea que une los eventos (nace en el primero, termina en el último). */
+.cj-pilot .cj-patrol-log__rail { position: relative; align-self: stretch; }
+.cj-pilot .cj-patrol-log__rail::before { content: ""; position: absolute; top: calc(-1 * var(--cj-space-5)); bottom: calc(-1 * var(--cj-space-5)); left: calc(50% - var(--cj-space-1) / 2); width: var(--cj-space-1); background: var(--cj-success-solid); }
+.cj-pilot .cj-patrol-log__row--first .cj-patrol-log__rail::before { top: var(--cj-space-4); }
+.cj-pilot .cj-patrol-log__row--last .cj-patrol-log__rail::before { bottom: auto; height: calc(var(--cj-space-5) + var(--cj-space-4)); }
+.cj-pilot .cj-patrol-log__rail::after { content: ""; position: absolute; top: var(--cj-space-3); left: calc(50% - var(--cj-space-3)); width: var(--cj-space-5); height: var(--cj-space-5); border-radius: var(--cj-radius-round); background: var(--cj-success-solid); box-shadow: 0 0 0 var(--cj-space-1) var(--cj-surface); }
+
+.cj-pilot .cj-patrol-log__event { display: flex; flex-direction: column; align-items: flex-start; gap: var(--cj-space-2); min-width: 0; }
+.cj-pilot .cj-patrol-log__time { padding: var(--cj-space-1) var(--cj-space-4); border-radius: var(--cj-radius-pill); background: var(--cj-neutral-soft); color: var(--cj-text); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); white-space: nowrap; }
+.cj-pilot .cj-patrol-log__title { margin-top: var(--cj-space-1); color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; }
+.cj-pilot .cj-patrol-log__detail { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; }
+
+/* Icono VISINT del hito y la observación del Agente en amarillo. */
+.cj-pilot .cj-patrol-log__visint { display: inline-flex; align-items: center; gap: var(--cj-space-2); margin-top: var(--cj-space-1); padding: var(--cj-space-1) var(--cj-space-3); border-radius: var(--cj-radius-pill); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-patrol-log__visint svg { flex: none; }
+.cj-pilot .cj-patrol-log__visint--success { background: var(--cj-success-soft); color: var(--cj-success-text); }
+.cj-pilot .cj-patrol-log__visint--danger { background: var(--cj-danger-soft); color: var(--cj-danger-text); }
+.cj-pilot .cj-patrol-log__visint--neutral { background: var(--cj-neutral-soft); color: var(--cj-neutral-text); }
+.cj-pilot .cj-patrol-log__observation { display: flex; align-items: flex-start; gap: var(--cj-space-2); margin: 0; padding: var(--cj-space-2) var(--cj-space-3); border: var(--cj-border-width) solid var(--cj-warning-border); border-radius: var(--cj-radius-md); background: var(--cj-warning-soft); color: var(--cj-text); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-patrol-log__observation svg { flex: none; margin-top: var(--cj-space-1); color: var(--cj-warning-text); }
+
+.cj-pilot .cj-patrol-log__link { all: unset; display: inline-flex; align-items: center; gap: var(--cj-space-1); color: var(--cj-info-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); cursor: pointer; }
+.cj-pilot .cj-patrol-log__link:focus-visible { outline: var(--cj-space-1) solid var(--cj-info-solid); outline-offset: var(--cj-space-1); border-radius: var(--cj-radius-xs); }
+.cj-pilot .cj-patrol-log__link[aria-expanded="true"] svg { transform: rotate(180deg); }
+.cj-pilot .cj-patrol-log__attempts { display: flex; flex-direction: column; gap: var(--cj-space-1); width: 100%; color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
+.cj-pilot .cj-patrol-log__attempts li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cj-space-1) var(--cj-space-4); }
+.cj-pilot .cj-patrol-log__attempts .cj-patrol-log__link { font-size: var(--cj-fs-xs); }
+.cj-pilot .cj-patrol-log__attempt--current { color: var(--cj-text); font-weight: var(--cj-fw-semibold); }
+.cj-pilot .cj-patrol-log__muted { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
+.cj-pilot .cj-patrol-log__footnote { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
+
+/* Foto de la fila: al pulsarla (o su botón de expandir) se abre el visor; si no hay, el recuadro punteado lo dice. */
+.cj-pilot .cj-patrol-log__photo { all: unset; position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--cj-space-2); width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--cj-radius-md); background: var(--cj-surface-sunken); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); text-align: center; cursor: zoom-in; }
+.cj-pilot .cj-patrol-log__photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cj-pilot .cj-patrol-log__photo:focus-visible { outline: var(--cj-space-1) solid var(--cj-info-solid); outline-offset: var(--cj-space-1); }
+.cj-pilot .cj-patrol-log__expand { position: absolute; right: var(--cj-space-3); bottom: var(--cj-space-3); display: grid; place-items: center; width: var(--cj-space-9); height: var(--cj-space-9); border-radius: var(--cj-radius-sm); background: var(--cj-surface); color: var(--cj-text); box-shadow: var(--cj-shadow-sm); }
+.cj-pilot .cj-patrol-log__photo:hover .cj-patrol-log__expand { color: var(--cj-info-text); }
+/* «+1»: el hito tiene más fotos estándar; están en el visor. */
+.cj-pilot .cj-patrol-log__more { position: absolute; left: var(--cj-space-3); bottom: var(--cj-space-3); padding: var(--cj-space-1) var(--cj-space-3); border-radius: var(--cj-radius-pill); background: var(--cj-surface); color: var(--cj-text); font-weight: var(--cj-fw-semibold); box-shadow: var(--cj-shadow-sm); }
+.cj-pilot .cj-patrol-log__photo--empty { border: var(--cj-border-width) dashed var(--cj-border); background: var(--cj-surface-subtle); cursor: default; }
+.cj-pilot .cj-patrol-log__photo--loading { border: var(--cj-border-width) solid var(--cj-border-subtle); cursor: progress; }

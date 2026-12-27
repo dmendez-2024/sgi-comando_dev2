@@ -20,6 +20,8 @@ import java.util.*;
  * Patrulla, Consigna), alarmas de pánico y coacción (Incidente · Alarma) y reportes del Operador de Hallazgo y Vulnerabilidad
  * (sin los descartados; su tipo es la categoría del reporte). El ticket en revisión se excluye. El Incidente reportado a mano
  * no entra: su tipo se calcula en pantalla y no existe en la base.</p>
+ * <p>Un relevo cuenta una sola vez aunque tenga varios registros (su incumplimiento por tardanza y cada foto rechazada), y el del
+ * ticket no cuenta con ninguno de ellos.</p>
  */
 @Path("/api/console/recurrence")
 @Produces(MediaType.APPLICATION_JSON)
@@ -28,6 +30,8 @@ import java.util.*;
 public class ConsoleRecurrenceResource {
     static final int DEFAULT_DAYS = 30, MAX_DAYS = 92;
     static final String CATEGORY = "Incidente", CONSIGNA = "Consigna";
+    /** Prefijo del id de un relevo en Incumplimientos: «RELEVO:asignación», o «RELEVO:asignación:agente» si otro agente ya tiene el suyo. */
+    static final String RELIEF_PREFIX = "RELEVO:";
     static final Set<String> REPORT_CATEGORIES = Set.of("Hallazgo", "Vulnerabilidad");
 
     @Inject EntityManager em;
@@ -80,11 +84,19 @@ public class ConsoleRecurrenceResource {
 
     /**
      * Módulo VISINT de cada tipo de la bandeja. Se decide como lo muestra la Consola (OperationResource.row): el Relevo es toda
-     * ejecución de captura de relevo (estación o rostro) sea cual sea su tarea; los demás salen del tipo de tarea de la revisión.
+     * ejecución de captura de relevo (estación, rostro o porte) sea cual sea su tarea; los demás salen del tipo de tarea de la revisión.
      */
-    static final String VISINT_MODULE = "case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') then 'RELEVO' "
+    static final String IS_RELIEF = "t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED','RELIEF_UNIFORM_CAPTURED')";
+    static final String VISINT_MODULE = "case when " + IS_RELIEF + " then 'RELEVO' "
         + "when r.standard_target_type='PATROL_CHECKPOINT' then 'PATRULLA' when r.standard_target_type='CONSIGNMENT_EVIDENCE' then 'CONSIGNA' "
         + "when r.standard_target_type='LOGBOOK_FIELD' then 'BITACORA' end";
+    /** Asignación del relevo de una revisión VISINT; null si la revisión no es de un relevo. */
+    static final String RELIEF_ASSIGNMENT = "case when " + IS_RELIEF + " then t.assignment_id end";
+    /**
+     * Clave del relevo de un agente: la comparten su incumplimiento por tardanza y cada una de sus fotos rechazadas. Lleva al agente
+     * porque el relevo de otro no cierra la asignación (NonComplianceResource.RELIEF_BY_EFFECTIVE_AGENT): son dos hechos.
+     */
+    static String reliefKey(Object assignmentId, Object employeeId) { return "RELEVO:" + assignmentId + ":" + employeeId; }
     static String visintModule(String type) {
         return switch (type == null ? "" : type) {
             case "Relevo" -> "RELEVO";
@@ -137,9 +149,9 @@ public class ConsoleRecurrenceResource {
 
         if (visintModule(type) != null && (CONSIGNA.equals(category) || CATEGORY.equals(category))) {
             Query visint = em.createNativeQuery("""
-                select ref_id, point_id, post_id, client_name, employee_id, employee_name, code, at from (
+                select ref_id, point_id, post_id, client_name, employee_id, employee_name, code, at, relief_assignment from (
                   select r.id::text ref_id, t.point_id, t.post_id, p.client_name, t.employee_id,
-                         coalesce(nullif(e.full_name,''),nullif(t.username,''),'Agente sin ficha') employee_name, 'VIS-'||upper(left(r.id::text,8)) code, r.reviewed_at at, %s as console_status,
+                         coalesce(nullif(e.full_name,''),nullif(t.username,''),'Agente sin ficha') employee_name, 'VIS-'||upper(left(r.id::text,8)) code, r.reviewed_at at, %s as relief_assignment, %s as console_status,
                          row_number() over (partition by %s order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) as rn
                   from visual_review r
                   join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
@@ -150,10 +162,12 @@ public class ConsoleRecurrenceResource {
                     %s) x
                 where rn=1 and console_status<>'DISCARDED' and ref_id<>:excluded
                   and (lower(trim(client_name))=:client or point_id=:pointId or post_id=:postId or employee_id=:employee)
-                """.formatted(VisintExceptionResource.CONSOLE_STATUS, VisintExceptionResource.VISITOR_GROUP, VISINT_MODULE, VisintExceptionResource.EXCEPTION_FILTERS));
+                order by at, ref_id
+                """.formatted(RELIEF_ASSIGNMENT, VisintExceptionResource.CONSOLE_STATUS, VisintExceptionResource.VISITOR_GROUP, VISINT_MODULE, VisintExceptionResource.EXCEPTION_FILTERS));
             ConsolePage.bind(visint, params).setParameter("module", visintModule(type));
+            List<Event> photos = new ArrayList<>();
             for (Object[] row : (List<Object[]>) visint.getResultList())
-                events.add(new Event("V:" + row[0], (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4], str(row[5]), str(row[6]), instant(row[7])));
+                photos.add(new Event(row[8] == null ? "V:" + row[0] : reliefKey(row[8], row[4]), (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4], str(row[5]), str(row[6]), instant(row[7])));
 
             List<String> kinds = nonComplianceKinds(type);
             if (!kinds.isEmpty()) {
@@ -163,13 +177,22 @@ public class ConsoleRecurrenceResource {
                 nc.put("now", now); nc.put("reliefDue", now);
                 nc.put("lateCoverageDue", now.minus(Duration.ofMinutes(grace))); nc.put("lateCoverageGrace", grace);
                 Query q = em.createNativeQuery("select id, point_id, post_id, client_name, employee_id, employee_name, " + NonComplianceResource.KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), expected_from from ("
-                    + NonComplianceResource.UNION + ") as x(" + NonComplianceResource.PAGE_COLUMNS + ") where kind in (:kinds) and id<>:excluded"
+                    + NonComplianceResource.UNION_BY_AGENT + ") as x(" + NonComplianceResource.PAGE_COLUMNS + ") where kind in (:kinds) and id<>:excluded"
+                    // Un relevo a tiempo no es antecedente, aunque siga en la lista por su incidente.
+                    + " and title<>'" + NonComplianceResource.MANAGED_ON_TIME_TITLE + "'"
                     + " and (lower(trim(client_name))=:client or point_id=:pointId or post_id=:postId or employee_id=:employee)");
                 ConsolePage.bind(q, nc).setParameter("kinds", kinds);
-                for (Object[] row : (List<Object[]>) q.getResultList())
-                    events.add(new Event("N:" + row[0], (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4],
+                for (Object[] row : (List<Object[]>) q.getResultList()) {
+                    String id = row[0].toString();
+                    events.add(new Event(id.startsWith(RELIEF_PREFIX) ? reliefKey(id.split(":")[1], row[4]) : "N:" + id,
+                        (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4],
                         row[5] == null ? "Agente sin ficha" : row[5].toString(), str(row[6]), instant(row[7])));
+                }
             }
+            // Después de los incumplimientos: de un relevo con los dos registros queda en la lista el REV-, con la hora de su turno.
+            events.addAll(photos);
+            String openRelief = "RELEVO".equals(visintModule(type)) ? openReliefKey(exclude, who) : null;
+            if (openRelief != null) events.removeIf(e -> openRelief.equals(e.key()));
         }
         if (CATEGORY.equals(category) && "Alarma".equals(type)) {
             Query q = em.createNativeQuery("""
@@ -234,6 +257,17 @@ public class ConsoleRecurrenceResource {
         if (points.isEmpty() && posts.isEmpty() && identifications.isEmpty()) return r;
         return new Recurrence(r.category(), r.type(), r.days(), r.from(), r.to(), r.client(), r.point(), r.post(), r.agent(),
             r.employeeId(), r.employeeName(), r.cases().stream().map(c -> c.named(points, posts, identifications)).toList());
+    }
+
+    /** Clave del relevo del ticket abierto, sea su incumplimiento («RELEVO:asignación») o una de sus fotos; null si no es de un relevo. */
+    @SuppressWarnings("unchecked")
+    private String openReliefKey(String exclude, UUID employee) {
+        if (exclude == null || exclude.isBlank()) return null;
+        if (exclude.startsWith(RELIEF_PREFIX)) return reliefKey(exclude.split(":")[1], employee);
+        List<Object[]> rows = em.createNativeQuery("select t.assignment_id, t.employee_id from visual_review r join task_execution t on t.id=r.task_execution_id"
+                + " and t.instance_country_id=r.instance_country_id where r.instance_country_id=:tenant and r.id::text=:id and " + IS_RELIEF)
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", exclude).getResultList();
+        return rows.isEmpty() ? null : reliefKey(rows.get(0)[0], rows.get(0)[1]);
     }
 
     /** Agente del caso abierto, según la fuente de su identificador (revisión VISINT, alarma o reporte del Operador). */

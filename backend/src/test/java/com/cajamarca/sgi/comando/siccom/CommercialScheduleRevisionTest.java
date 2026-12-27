@@ -24,6 +24,90 @@ class CommercialScheduleRevisionTest {
     @Inject EntityManager em;
     @Inject AssignmentResource assignments;
     @Inject NewPostShiftService newPostShifts;
+    @Inject com.fasterxml.jackson.databind.ObjectMapper mapper;
+
+    /** Payload real recibido de CRM el 21/12/2026: trae "name" (no se guarda) y el bloque "cca". */
+    @Test @TestTransaction
+    void ccaBlockFromCrmIsStoredAndBecomesTheCycleUsedByAssignments() throws Exception {
+        Fixture f=fixture();
+        RotationInput rotation=mapper.readValue("""
+            {"code":"6-2","cycleLengthDays":8,"name":"Clásica",
+             "cca":{"status":"verified_template","cycleDays":16,"restartDay":17,"roles":3,"policy":"alternancia"}}
+            """,RotationInput.class);
+
+        catalog.apply(update(f,"12/7",rotation,day("07:00","19:00",127),night()),"cca");
+        em.flush();
+
+        PostPlanningCycleSnapshot cycle=PostPlanningCycleSnapshot.find("postId=?1",f.post.id).firstResult();
+        assertEquals("6-2",cycle.rotationCode); assertEquals(8,cycle.cycleLengthDays);
+        assertEquals("verified_template",cycle.ccaStatus); assertEquals(16,cycle.ccaCycleDays);
+        assertEquals(17,cycle.ccaRestartDay); assertEquals(3,cycle.ccaRoles); assertEquals("alternancia",cycle.ccaPolicy);
+        assertEquals(16,cycle.effectiveCycleDays());
+
+        // Un catálogo posterior sin cca vuelve al ciclo base: el snapshot refleja lo último recibido.
+        catalog.apply(update(f,"12/7",new RotationInput("6-2",8),day("07:00","19:00",127),night()),"sin-cca");
+        em.flush();
+        assertNull(cycle.ccaCycleDays); assertNull(cycle.ccaStatus); assertNull(cycle.ccaRestartDay);
+        assertEquals(8,cycle.effectiveCycleDays());
+    }
+
+    /** Valores reales según CRM: un 6-2 abierto en 24/7 sale virtual_pool y policy es un texto de 43 caracteres. */
+    @Test @TestTransaction
+    void virtualPoolCcaWithTheRealPolicyTextIsStoredAndSetsTheCycle() throws Exception {
+        Fixture f=fixture();
+        RotationInput rotation=mapper.readValue("""
+            {"code":"6-2","cycleLengthDays":8,"name":"Clásica",
+             "cca":{"status":"virtual_pool","cycleDays":16,"restartDay":17,"roles":3,
+                    "policy":"Alternancia de franjas después del descanso"}}
+            """,RotationInput.class);
+
+        catalog.apply(update(f,"12/7",rotation,day("07:00","19:00",127),night()),"cca-virtual-pool");
+        em.flush();
+
+        PostPlanningCycleSnapshot cycle=PostPlanningCycleSnapshot.find("postId=?1",f.post.id).firstResult();
+        assertEquals("virtual_pool",cycle.ccaStatus);
+        assertEquals("Alternancia de franjas después del descanso",cycle.ccaPolicy);
+        assertEquals(16,cycle.effectiveCycleDays());
+    }
+
+    /** Un cca pending solo trae status y reason: no debe hacer fallar el catálogo y el Puesto sigue en su ciclo base. */
+    @Test @TestTransaction
+    void pendingCcaIsAcceptedStoredAndKeepsTheBaseCycle() throws Exception {
+        Fixture f=fixture();
+        RotationInput rotation=mapper.readValue("""
+            {"code":"6-2","cycleLengthDays":8,"name":"Clásica",
+             "cca":{"status":"pending","reason":"Turnos simultáneos: se requiere el motor de SGI"}}
+            """,RotationInput.class);
+
+        catalog.apply(update(f,"12/7",rotation,day("07:00","19:00",127),night()),"cca-pending");
+        em.flush();
+
+        PostPlanningCycleSnapshot cycle=PostPlanningCycleSnapshot.find("postId=?1",f.post.id).firstResult();
+        assertEquals("pending",cycle.ccaStatus);
+        assertEquals("Turnos simultáneos: se requiere el motor de SGI",cycle.ccaReason);
+        assertNull(cycle.ccaCycleDays); assertNull(cycle.ccaRestartDay);
+        assertEquals(8,cycle.effectiveCycleDays());
+    }
+
+    @Test @TestTransaction
+    void ccaWithRestartDayDifferentFromCycleDaysPlusOneIsRejected() {
+        Fixture f=fixture();
+        RotationInput rotation=new RotationInput("6-2",8,new CcaInput("verified_template",16,18,3,"Franja fija",null));
+        CatalogException error=assertThrows(CatalogException.class,
+            ()->catalog.apply(update(f,"12/7",rotation,day("07:00","19:00",127),night()),"cca-restart"));
+        assertEquals(422,error.status());
+        assertTrue(error.getMessage().contains("restartDay"));
+    }
+
+    @Test @TestTransaction
+    void ccaWithCycleDaysOutOfRangeIsRejected() {
+        Fixture f=fixture();
+        RotationInput rotation=new RotationInput("6-2",8,new CcaInput("verified_template",0,null,3,"Franja fija",null));
+        CatalogException error=assertThrows(CatalogException.class,
+            ()->catalog.apply(update(f,"12/7",rotation,day("07:00","19:00",127),night()),"cca-cycle"));
+        assertEquals(422,error.status());
+        assertTrue(error.getMessage().contains("cycleDays"));
+    }
 
     @Test @TestTransaction
     void revisesAssignedPublishedWeeksPreservesTodayNightAndOriginalEvidence() throws Exception {
@@ -334,6 +418,26 @@ class CommercialScheduleRevisionTest {
         long count = ShiftOccurrenceEntity.count("postId=?1",postId);
         newPostShifts.ensureForPost(post); em.flush();
         assertEquals(count, ShiftOccurrenceEntity.count("postId=?1",postId));
+    }
+
+    @Test @TestTransaction
+    void scheduleRevisionOnlyRecalculatesResponsiblesOfTheModifiedPoint() {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        occurrence(f,today.plusDays(1),"DAY");
+        // Otro Punto de la misma compañía con turnos en las mismas semanas publicadas.
+        PostInput input=new PostInput(null,null,"Acceso","12/7",BigDecimal.ONE,"I","ACTIVE",null,null,null,null,
+            new RotationInput("7-0",7),List.of(day("07:00","19:00",127)));
+        CatalogResponse created=catalog.apply(new CatalogEventRequest(UUID.randomUUID().toString(),CREATED,
+            tenant.instanceCountryId(),"v1",Instant.now(),f.client,f.service,
+            List.of(new PointInput(f.pointCode+"-B","Otro punto","Guayas","Guayaquil","ACTIVE",null,List.of(input))),null),"other-point");
+        PointEntity other=PointEntity.findById(created.points().getFirst().sgiId());
+        other.companyId=f.company.id; newPostShifts.ensureForPoint(other); em.flush();
+
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),day("08:00","20:00",127),night()),"one-point");
+        em.flush();
+
+        assertTrue(PointResponsibilityEntity.count("pointId=?1",f.point.id)>0);
+        assertEquals(0,PointResponsibilityEntity.count("pointId=?1",other.id));
     }
 
     private CatalogEventRequest newPostEvent(Fixture f, String type) {

@@ -4,6 +4,7 @@ import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.console.ConsoleCaseResource;
 import com.cajamarca.sgi.comando.operation.ConsoleStateFilter;
+import com.cajamarca.sgi.comando.operation.ConsoleWindowResource;
 import com.cajamarca.sgi.comando.operation.NonComplianceResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -29,6 +30,7 @@ import java.util.*;
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class ConsignmentExecutionResource {
     @Inject CountryZone countryZone;
+    @Inject ConsoleWindowResource consoleWindow;
     @Inject EntityManager em;
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
@@ -48,8 +50,8 @@ public class ConsignmentExecutionResource {
         @QueryParam("status") @DefaultValue("ALL") public String status="ALL";
         /** Estado de ejecución de la pizarra (columna management del índice), como el filtro de la Consola. Vacío = todos. */
         @QueryParam("management") public String management;
-        /** Vista operativa: además del período, lo que sigue pendiente de días anteriores (hasta {@link #CARRY_OVER_DAYS}). */
-        @QueryParam("carryOver") @DefaultValue("false") public boolean carryOver;
+        /** Vista operativa: el turno actual y el anterior, la misma ventana de la Consola ({@link ConsoleWindowResource}). Reemplaza a las fechas. */
+        @QueryParam("operative") @DefaultValue("false") public boolean operative;
         /** Detalle de una tarjeta: el conjunto exacto que suma (RELIEF_RUNNING, PATROL_RUNNING, ADHOC_ACTIVE); se suma al tipo y al estado de la búsqueda, como el resumen. */
         @QueryParam("card") public String card;
     }
@@ -57,12 +59,12 @@ public class ConsignmentExecutionResource {
     /** Estados de una consigna ad-hoc que sigue activa (la tarjeta y su detalle usan el mismo criterio). */
     static final String ADHOC_ACTIVE_STATUSES="'IN_PROGRESS','PENDING'";
 
-    /** Hasta cuántos días atrás se buscan pendientes de turnos anteriores en la vista operativa. */
-    static final int CARRY_OVER_DAYS=30;
-    /** Estados que todavía requieren gestión (los que la vista operativa conserva aunque sean de un día anterior). */
-    static final String OPEN_STATUSES="'IN_PROGRESS','PENDING','OVERDUE'";
-
     record Predicate(String sql,Map<String,Object> parameters) {}
+
+    /** Predicado del listado, las tarjetas y la exportación. La ventana operativa se calcula una vez por petición. */
+    private Predicate predicate(Filters f) {
+        return f.operative?predicate(f,consoleWindow.window()):predicate(f,countryZone.zone());
+    }
 
     /** Los días del filtro son días de calendario del país ({@link CountryZone}). */
     static Predicate predicate(Filters f,ZoneId zone) {
@@ -70,6 +72,39 @@ public class ConsignmentExecutionResource {
         try { from=LocalDate.parse(f.dateFrom);to=LocalDate.parse(f.dateTo); }
         catch(DateTimeParseException|NullPointerException e){throw new BadRequestException("Debe indicar fechas válidas de inicio y fin.");}
         if(from.isAfter(to)||from.plusYears(1).isBefore(to))throw new BadRequestException("El rango no puede ser invertido ni superar un año.");
+        Map<String,Object> range=new LinkedHashMap<>();
+        range.put("from",from.atStartOfDay(zone).toInstant());
+        range.put("to",to.plusDays(1).atStartOfDay(zone).toInstant());
+        return predicate(f," and started_at>=:from and started_at<:to",range);
+    }
+
+    /**
+     * Vista operativa: desde el inicio del turno anterior, sin límite superior. Lo único con hora futura en la bandeja es el
+     * relevo programado que ya se abrió (T−59); con el fin de la ventana como límite, los relevos del turno siguiente se
+     * perderían justo en la hora previa al cambio de turno.
+     */
+    static Predicate predicate(Filters f,ConsoleWindowResource.Window window) {
+        return predicate(f," and (started_at>=:from or (type='RELIEF' and id in ("+EARLY_STARTED_RELIEFS+")))",Map.of("from",window.start()));
+    }
+
+    /**
+     * La bandeja fecha el relevo con la hora en que el agente lo inició (desde T−59), y la ventana empieza justo a la hora T del
+     * turno anterior: el relevo de ese turno iniciado minutos antes quedaría fuera. Entra si sigue sin enviarse (lo cuentan
+     * Relevos vencidos y la Consola por la hora del turno) o si se envió ya dentro de la ventana (la Consola lo fecha por el envío).
+     */
+    static final String EARLY_STARTED_RELIEFS="""
+        select 'relief-'||es.id::text from operator_relief_start es
+          join shift_occurrence esh on esh.id=es.shift_occurrence_id and esh.instance_country_id=es.instance_country_id
+          where es.instance_country_id=:tenant and es.started_at<:from and esh.starts_at>=:from
+            and not exists(select 1 from operator_relief_submission ess where ess.instance_country_id=es.instance_country_id and ess.assignment_id=es.assignment_id)
+        union all
+        select 'relief-'||ess.id::text from operator_relief_submission ess
+          join relief_event er on er.id=ess.id and er.instance_country_id=ess.instance_country_id
+          join operator_relief_start es on es.instance_country_id=ess.instance_country_id and es.assignment_id=ess.assignment_id
+          where ess.instance_country_id=:tenant and es.started_at<:from and coalesce(er.executed_at,ess.received_at)>=:from
+        """;
+
+    private static Predicate predicate(Filters f,String rangeSql,Map<String,Object> range) {
         String type=f.type,status=f.status,cardSql="";
         if(f.card!=null&&!f.card.isBlank()){
             switch(f.card){
@@ -84,14 +119,8 @@ public class ConsignmentExecutionResource {
             throw new BadRequestException("Tipo o estado de ejecución inválido.");
         String management=management(f);
         if(management!=null&&!ConsoleStateFilter.MANAGEMENT.contains(management))throw new BadRequestException("Estado de ejecución inválido.");
-        Map<String,Object> params=new LinkedHashMap<>();
-        params.put("from",from.atStartOfDay(zone).toInstant());
-        params.put("to",to.plusDays(1).atStartOfDay(zone).toInstant());
-        StringBuilder sql=new StringBuilder();
-        if(f.carryOver){
-            params.put("carryFrom",from.minusDays(CARRY_OVER_DAYS).atStartOfDay(zone).toInstant());
-            sql.append(" and ((started_at>=:from and started_at<:to) or (started_at>=:carryFrom and started_at<:from and status in ("+OPEN_STATUSES+")))");
-        }else sql.append(" and started_at>=:from and started_at<:to");
+        Map<String,Object> params=new LinkedHashMap<>(range);
+        StringBuilder sql=new StringBuilder(rangeSql);
         Map<String,String> values=new LinkedHashMap<>();
         sql.append(cardSql);
         values.put("type",type);values.put("status",status);values.put("company",f.company);
@@ -127,8 +156,8 @@ public class ConsignmentExecutionResource {
     /*
      * Estado de ejecución con los nombres de la pizarra (columna management del índice), con las mismas reglas que la Consola
      * (ConsoleExecutionResource, NonComplianceResource y ConsoleStateFilter), para que las dos pantallas digan lo mismo del mismo
-     * hecho. «(con obs)» = el Agente dejó observación, alguna foto no alcanzó el umbral de VISINT o el relevo se envió tarde. El estado interno (status) no cambia: lo siguen
-     * usando las tarjetas, la vista operativa y el portal de clientes.
+     * hecho. «(con obs)» = el relevo se recibió con un activo dañado o no encontrado, se envió tarde, o alguna foto no alcanzó el umbral de
+     * VISINT; el texto libre del Agente no lo cambia (CMD-01, semana 52). El estado interno (status) no cambia: lo siguen usando las tarjetas y el portal de clientes.
      */
 
     /** Tolerancia de cobertura tardía leída en la propia consulta (como NonComplianceResource.lateCoverageGraceMinutes): el índice no lleva parámetros. */
@@ -137,29 +166,33 @@ public class ConsignmentExecutionResource {
         +" where o.instance_country_id=ls.instance_country_id and o.setting_key='"+NonComplianceResource.LATE_COVERAGE_GRACE_SETTING+"'),"
         +NonComplianceResource.DEFAULT_LATE_COVERAGE_GRACE_MINUTES+")";
 
+    /** Relevo (alias s = operator_relief_submission) con alguna foto rechazada por VISINT. */
+    static final String RELIEF_VISINT_FAILED="""
+        EXISTS(SELECT 1 FROM task_execution tv JOIN visual_review vv ON vv.task_execution_id=tv.id AND vv.instance_country_id=tv.instance_country_id
+                WHERE tv.instance_country_id=s.instance_country_id AND tv.group_id=s.id AND vv.status='FAILED' AND vv.validation_type IS DISTINCT FROM 'UNIFORM')""";
+
     /**
-     * Relevo enviado (alias s = operator_relief_submission): «Efectuado (con obs)» si se envió tarde (la observación automática
-     * «Relevo Ejecutado Tardío» de la Consola) o si el Agente dejó observación: la de la evidencia que revisó VISINT o, sin esa
-     * revisión, la del inventario, igual que las filas REL y VOK de ConsoleExecutionResource.
+     * Relevo enviado (alias s = operator_relief_submission): «Efectuado (con obs)» si se envió tarde, si se recibió con un
+     * activo dañado o no encontrado (los dos motivos de ConsoleStateFilter.reliefReason) o si VISINT rechazó alguna de sus fotos.
      */
-    static final String RELIEF_SUBMITTED_MANAGEMENT="CASE WHEN "+ConsoleStateFilter.lateRelief("s.id").replace(":lateCoverageGrace",LATE_COVERAGE_GRACE_SQL)+"""
-         OR CASE WHEN EXISTS(SELECT 1 FROM task_execution te JOIN visual_review vr ON vr.task_execution_id=te.id AND vr.instance_country_id=te.instance_country_id
-                             WHERE te.instance_country_id=s.instance_country_id AND te.group_id=s.id
-                               AND te.execution_type IN ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED'))
-            THEN EXISTS(SELECT 1 FROM task_execution t2 WHERE t2.instance_country_id=s.instance_country_id AND t2.group_id=s.id
-                          AND nullif(btrim(t2.observation),'') IS NOT NULL)
-            ELSE EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s.payload_json::jsonb #> '{events,0,inventoryItems}')='array'
-                          THEN s.payload_json::jsonb #> '{events,0,inventoryItems}' ELSE '[]'::jsonb END) i
-                        WHERE nullif(btrim(i->>'observation'),'') IS NOT NULL) END
-         OR EXISTS(SELECT 1 FROM task_execution tv JOIN visual_review vv ON vv.task_execution_id=tv.id AND vv.instance_country_id=tv.instance_country_id
-                    WHERE tv.instance_country_id=s.instance_country_id AND tv.group_id=s.id AND vv.status='FAILED')
+    static final String RELIEF_SUBMITTED_MANAGEMENT="CASE WHEN "+ConsoleStateFilter.lateRelief("s.id").replace(":lateCoverageGrace",LATE_COVERAGE_GRACE_SQL)
+        +" OR "+ConsoleStateFilter.inventoryObserved("s.instance_country_id","s.id")+" OR "+RELIEF_VISINT_FAILED+"""
          THEN 'Efectuado (con obs)' ELSE 'Efectuado' END""";
 
     /**
-     * Relevo iniciado y sin enviar (alias sh = su turno): «En curso» antes de la hora de inicio; desde ahí es la falta de la Consola,
-     * «Tardío» hasta T+120 y «No efectuado» después (mismo tramo que el detalle de Relevos vencidos).
+     * Asignación tardía (alias a, sh): el Agente quedó asignado después del inicio del turno. Como la Consola («Asignación tardía»
+     * en NonComplianceResource.SQL y NC_MANAGEMENT), su relevo sin enviar queda «Tardío» aunque pasen T+120 o el turno cierre.
      */
-    static final String RELIEF_STARTED_MANAGEMENT="CASE WHEN sh.starts_at IS NULL OR sh.starts_at>=now() THEN 'En curso' WHEN "
+    static final String LATE_ASSIGNMENT=NonComplianceResource.ASSIGNED_SINCE+">sh.starts_at";
+
+    /**
+     * Relevo iniciado y sin enviar (alias st, sh = su turno): «En curso» antes de la hora de inicio; desde ahí es la falta de la
+     * Consola, «Tardío» hasta T+120 y «No efectuado» después (mismo tramo que el detalle de Relevos vencidos), salvo la asignación
+     * tardía, que sigue «Tardío».
+     */
+    static final String RELIEF_STARTED_MANAGEMENT="CASE WHEN sh.starts_at IS NULL OR sh.starts_at>=now() THEN 'En curso'"
+        +" WHEN EXISTS(SELECT 1 FROM operational_assignment a WHERE a.id=st.assignment_id AND a.instance_country_id=st.instance_country_id AND "
+        +LATE_ASSIGNMENT+") THEN 'Tardío' WHEN "
         +NonComplianceResource.reliefLateExpired("now()")+" THEN 'No efectuado' ELSE 'Tardío' END";
 
     /**
@@ -171,9 +204,9 @@ public class ConsignmentExecutionResource {
              WHEN pe.result='NO_EJECUTADA' OR (%s) THEN 'No efectuado'
              ELSE CASE WHEN pe.result='INCOMPLETA' THEN 'Efectuado parcialmente' ELSE 'Efectuado' END
                ||CASE WHEN EXISTS(SELECT 1 FROM task_execution tx WHERE tx.instance_country_id=pe.instance_country_id
-                                    AND tx.patrol_execution_id=pe.id AND (nullif(btrim(tx.observation),'') IS NOT NULL
-                                      OR EXISTS(SELECT 1 FROM visual_review vx WHERE vx.task_execution_id=tx.id
-                                                  AND vx.instance_country_id=tx.instance_country_id AND vx.status='FAILED')))
+                                    AND tx.patrol_execution_id=pe.id
+                                    AND EXISTS(SELECT 1 FROM visual_review vx WHERE vx.task_execution_id=tx.id
+                                                 AND vx.instance_country_id=tx.instance_country_id AND vx.status='FAILED'))
                       THEN ' (con obs)' ELSE '' END END""".formatted(NonComplianceResource.OMITTED_PATROL_EXECUTION.replace("pd.","d."));
 
     /*
@@ -190,12 +223,15 @@ public class ConsignmentExecutionResource {
         +" and sh.ends_at>("+NonComplianceResource.ASSIGNED_SINCE+")"
         +" and not exists(select 1 from operator_relief_start rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)"
         +" and not exists(select 1 from operator_relief_submission rv where rv.instance_country_id=a.instance_country_id and rv.assignment_id=a.id)\n";
-    /** Estado interno: PENDING antes de T; OVERDUE (vencido) de T a T+120; MISSING (faltante) después, que ya no se arrastra a días siguientes. */
+    /** Estado interno: PENDING antes de T; OVERDUE (vencido) de T a T+120; MISSING (faltante) después. */
     static final String SCHEDULED_RELIEF_STATUS="CASE WHEN sh.starts_at>now() THEN 'PENDING' WHEN "
         +NonComplianceResource.reliefLateExpired("now()")+" THEN 'MISSING' ELSE 'OVERDUE' END";
-    /** Pizarra: «Pendiente» de T−59 a T−10; «Tardío» desde T−10 (la alerta de la Consola) hasta T+120; después «No efectuado». */
+    /**
+     * Pizarra: «Pendiente» de T−59 a T−10; «Tardío» desde T−10 (la alerta de la Consola) hasta T+120; después «No efectuado».
+     * Con asignación tardía queda «Tardío», como en la Consola.
+     */
     static final String SCHEDULED_RELIEF_MANAGEMENT="CASE WHEN now()<sh.starts_at-make_interval(mins=>"+NonComplianceResource.RELIEF_LATE_FROM_MINUTES
-        +") THEN 'Pendiente' WHEN "+NonComplianceResource.reliefLateExpired("now()")+" THEN 'No efectuado' ELSE 'Tardío' END";
+        +") THEN 'Pendiente' WHEN "+LATE_ASSIGNMENT+" THEN 'Tardío' WHEN "+NonComplianceResource.reliefLateExpired("now()")+" THEN 'No efectuado' ELSE 'Tardío' END";
     /** Detalle (source SCHEDULED) del relevo programado: no está en la vista consignment_execution_inbox. */
     static final String SCHEDULED_RELIEF_DATA="select a.id::text,jsonb_build_object('source','SCHEDULED','data',jsonb_build_object("
         +"'assignmentId',a.id,'postName',p.name,'pointName',pt.name,'clientName',pt.client_name,'city',pt.city,'companyName',co.name,"
@@ -207,11 +243,11 @@ public class ConsignmentExecutionResource {
     /*
      * «No efectuado» que la Consola lista en Incumplimientos y que no están en la vista: la consigna ad hoc que el Agente marcó
      * NO_CUMPLIDA y la patrulla programada que omitió. Mismas condiciones que la Consola (NonComplianceResource.SQL): el turno tuvo
-     * relevo registrado (sin relevo solo cuenta el relevo) y la falta vence después de la cobertura tardía del Agente.
-     * Alias del turno: a, sh, ap, p, pt, co, e (el Agente efectivo de la asignación, como la Consola).
+     * relevo registrado (sin relevo solo cuenta el relevo) y la falta vence después de la cobertura tardía del Agente, o ya tiene
+     * un incidente emitido.
+     * Alias del turno: a, sh, ap, p, pt, co, e (el Agente que cometió la falta, como la Consola).
      */
     static final String MISSED_CONSIGNMENT_PREFIX="missed-consignment-",OMITTED_PATROL_PREFIX="omitted-patrol-";
-    private static final String SHIFT_BASE=NonComplianceResource.BASE.substring(NonComplianceResource.BASE.indexOf("join shift_occurrence"));
     private static String reachable(String dueAt){
         return NonComplianceResource.reachable(NonComplianceResource.ASSIGNED_SINCE,"sh.starts_at",dueAt)
             .replace(":lateCoverageGrace",LATE_COVERAGE_GRACE_SQL.replace("ls.instance_country_id","a.instance_country_id"));
@@ -222,12 +258,12 @@ public class ConsignmentExecutionResource {
          JOIN consignment cs ON cs.id=cc.consignment_id AND cs.instance_country_id=cc.instance_country_id
          LEFT JOIN consignment_protocol cp ON cp.id=cc.protocol_id AND cp.instance_country_id=cc.instance_country_id
          JOIN operational_assignment a ON a.id=cc.assignment_id AND a.instance_country_id=cc.instance_country_id
-        """+SHIFT_BASE+" WHERE cc.result='NO_CUMPLIDA' and "+reachable("sh.ends_at")+SHIFT_RELIEVED+"\n";
+        """+NonComplianceResource.faultBase("cc")+" WHERE cc.result='NO_CUMPLIDA' and ("+reachable("sh.ends_at")+" or "+NonComplianceResource.hasIncident("CONSIGNA","cc.id")+")"+SHIFT_RELIEVED+"\n";
     static final String OMITTED_PATROL_FROM="""
          FROM operator_shift_patrol_omission om
          JOIN patrol_definition pd ON pd.id=om.patrol_definition_id AND pd.instance_country_id=om.instance_country_id
          JOIN operational_assignment a ON a.id=om.assignment_id AND a.instance_country_id=om.instance_country_id
-        """+SHIFT_BASE+" WHERE "+reachable("om.window_end")+SHIFT_RELIEVED+"\n";
+        """+NonComplianceResource.faultBase("om")+" WHERE ("+reachable("om.window_end")+" or "+NonComplianceResource.hasIncident("PATRULLA","om.id")+")"+SHIFT_RELIEVED+"\n";
     private static final String PLACE_DATA="'clientName',pt.client_name,'companyName',co.name,'companyCode',co.code,'city',pt.city,'pointName',pt.name,'postName',p.name,"
         +"'status','MISSING',";
     static final String MISSED_CONSIGNMENT_DATA="select cc.id::text,jsonb_build_object('source','MISSED_CONSIGNMENT','data',jsonb_build_object("
@@ -247,14 +283,9 @@ public class ConsignmentExecutionResource {
         return null;
     }
 
-    /** «(con obs)» cuando el texto que escribió el Agente no está vacío. */
-    static String effected(String observation){
-        return effected(observation,"false");
-    }
-
-    /** «(con obs)» también cuando visintFailed: alguna foto de la ejecución no alcanzó el umbral de VISINT. */
-    static String effected(String observation,String visintFailed){
-        return "'Efectuado'||CASE WHEN nullif(btrim("+observation+"),'') IS NOT NULL OR "+visintFailed+" THEN ' (con obs)' ELSE '' END";
+    /** «(con obs)» solo cuando visintFailed: alguna foto de la ejecución no alcanzó el umbral de VISINT. El comentario del Agente no cuenta. */
+    static String effected(String visintFailed){
+        return "'Efectuado'||CASE WHEN "+visintFailed+" THEN ' (con obs)' ELSE '' END";
     }
 
     /** Consigna ad-hoc (alias cc) con alguna evidencia rechazada por VISINT. */
@@ -340,7 +371,7 @@ public class ConsignmentExecutionResource {
          'ADHOC', cs.code, cs.title, coalesce(cc.executed_at,cc.confirmed_at),
          'COMPLETED', coalesce(nullif(pt.client_name,''),'—'), coalesce(nullif(c.name,''),'—'),
          coalesce(nullif(pt.city,''),'—'), coalesce(nullif(pt.name,''),'—'),
-         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,cc.username,'Operador')"""+management(m,effected("cc.comment",ADHOC_VISINT_FAILED))+"""
+         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,cc.username,'Operador')"""+management(m,effected(ADHOC_VISINT_FAILED))+"""
 
          FROM consignment_compliance cc
          JOIN consignment cs ON cs.id=cc.consignment_id AND cs.instance_country_id=cc.instance_country_id
@@ -413,7 +444,7 @@ public class ConsignmentExecutionResource {
          'RELIEF', 'REL-'||upper(left(cl.id::text,8)), 'Cierre de puesto', cl.confirmed_at,
          'COMPLETED', coalesce(nullif(pt.client_name,''),'—'), coalesce(nullif(c.name,''),'—'),
          coalesce(nullif(pt.city,''),'—'), coalesce(nullif(pt.name,''),'—'),
-         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,'Agente de seguridad')"""+management(m,effected("cl.observations"))+"""
+         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,'Agente de seguridad')"""+management(m,"'Efectuado'::text")+"""
 
          FROM operator_post_closure cl
          JOIN post po ON po.id=cl.post_id AND po.instance_country_id=cl.instance_country_id
@@ -447,7 +478,7 @@ public class ConsignmentExecutionResource {
     public ObjectNode list(@BeanParam Filters filters,@QueryParam("page") @DefaultValue("0") int page,
                            @QueryParam("size") @DefaultValue("20") int size) {
         if(page<0||size<1||size>100)throw new BadRequestException("Página o tamaño inválido.");
-        Predicate predicate=predicate(filters,countryZone.zone());
+        Predicate predicate=predicate(filters);
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         ObjectNode result=mapper.createObjectNode().put("total",0).put("page",page).put("size",size);
         result.putArray("items");
@@ -479,7 +510,7 @@ public class ConsignmentExecutionResource {
     public JsonNode export(@BeanParam Filters filters,@QueryParam("offset") @DefaultValue("0") int offset,
                            @QueryParam("limit") @DefaultValue("10000") int limit) {
         if(offset<0||limit<1||limit>EXPORT_LIMIT)throw new BadRequestException("offset o limit inválido (limit entre 1 y "+EXPORT_LIMIT+").");
-        Predicate predicate=predicate(filters,countryZone.zone());
+        Predicate predicate=predicate(filters);
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         if(companies.isEmpty())return mapper.createArrayNode();
         Object ids=scopedQuery("""
@@ -639,8 +670,49 @@ public class ConsignmentExecutionResource {
             data.put("management",managementOf(List.of(id),companies).get(id));
             String caseId=consoleCaseOf(em,tenant.instanceCountryId(),List.of(id)).get(id);
             if(caseId!=null)data.put("caseId",caseId);
+            if("PATROL".equals(item.path("source").asText())&&id.startsWith(PATROL_EXECUTION_PREFIX))
+                data.set("checkpointReviews",patrolCheckpointReviews(UUID.fromString(id.substring(PATROL_EXECUTION_PREFIX.length()))));
         }
         return item;
+    }
+
+    static final String PATROL_EXECUTION_PREFIX="patrol-execution-";
+
+    /**
+     * Cada hito registrado de la patrulla (uno por hito, como «N/M hitos registrados») con sus capturas en orden: la observación
+     * del Agente (la que la deja «Efectuado (con obs)») y su VISINT (resultado, coincidencia frente al umbral de su foto estándar,
+     * motivo y la decisión del monitorista). El Agente solo repite la captura si la anterior no cumplió: la última es la que vale.
+     * reviewId, executionId y referenceIds (las fotos estándar que se enviaron a VISINT) son para el detalle de la Consola, donde el
+     * monitorista decide hito por hito.
+     */
+    private JsonNode patrolCheckpointReviews(UUID patrolExecutionId) {
+        return json(em.createNativeQuery("""
+            select coalesce(jsonb_agg(h.item order by h.seq nulls last,h.first_at),'[]'::jsonb)::text from (
+              select min(pc.sequence_no) seq,min(x.executed_at) first_at,jsonb_build_object('name',min(pc.name),
+                       'referenceId',(select s.id from standard_reference_image s
+                                       where s.instance_country_id=:tenant and s.target_type='PATROL_CHECKPOINT' and s.target_id=x.target_id
+                                       order by s.position limit 1),
+                       'captures',jsonb_agg(jsonb_build_object(
+                       'executedAt',x.executed_at,'observation',nullif(btrim(x.observation),''),'photoId',p.id,
+                       'visintStatus',r.status,'matchScore',r.match_score,'matchThreshold',r.match_threshold,
+                       'reasonCode',r.reason_code,'validationType',r.validation_type,'monitorDecision',r.monitor_decision,
+                       'executionId',x.id,'reviewId',r.id,'referenceIds',r.reference_ids)
+                     order by x.capture_no,x.executed_at)) item
+                from task_execution x
+                left join patrol_checkpoint pc on pc.id=x.target_id and pc.instance_country_id=x.instance_country_id
+                left join lateral (select v.id,v.status,v.match_score,v.match_threshold,v.reason_code,v.validation_type,v.monitor_decision,
+                                          (select jsonb_agg(s.standard_image_id order by s.position) from visual_review_standard s where s.review_id=v.id) reference_ids
+                                     from visual_review v
+                                    where v.instance_country_id=x.instance_country_id and v.task_execution_id=x.id
+                                    order by v.created_at desc limit 1) r on true
+                -- Foto que tomó el Agente en esta captura (la misma que sirve /operational-events/{patrulla}/evidences/{id}/content).
+                left join lateral (select e.id from task_execution_evidence l
+                                     join evidence_object e on e.id=l.evidence_id and e.instance_country_id=x.instance_country_id
+                                    where l.task_execution_id=x.id and e.status in ('STORED','ATTACHED') and e.content_type like 'image/%'
+                                    order by l.sort_order limit 1) p on true
+               where x.instance_country_id=:tenant and x.patrol_execution_id=:execution and x.target_type='PATROL_CHECKPOINT'
+               group by x.target_id) h
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("execution",patrolExecutionId).getSingleResult());
     }
 
     /**
@@ -652,16 +724,24 @@ public class ConsignmentExecutionResource {
     public JsonNode summary(@BeanParam Filters filters) {
         filters.card=null; // el resumen no cambia al abrir el detalle de una tarjeta
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
-        boolean dated=(filters.dateFrom!=null&&!filters.dateFrom.isBlank())||(filters.dateTo!=null&&!filters.dateTo.isBlank());
+        boolean dated=filters.operative||(filters.dateFrom!=null&&!filters.dateFrom.isBlank())||(filters.dateTo!=null&&!filters.dateTo.isBlank());
         Map<String,Object> params=new LinkedHashMap<>();
         String rangeSql="",filterSql="";
+        ObjectNode operative=null;
         if(dated){
-            ZoneId zone=countryZone.zone();
-            Filters dates=new Filters();dates.dateFrom=filters.dateFrom;dates.dateTo=filters.dateTo;dates.carryOver=filters.carryOver;
-            rangeSql=predicate(dates,zone).sql();
-            Predicate p=predicate(filters,zone);filterSql=p.sql();params.putAll(p.parameters());
+            // Las opciones de filtro salen solo del período: el mismo rango, sin los demás filtros.
+            Filters dates=new Filters();dates.dateFrom=filters.dateFrom;dates.dateTo=filters.dateTo;
+            ConsoleWindowResource.Window window=filters.operative?consoleWindow.window():null;
+            rangeSql=(window!=null?predicate(dates,window):predicate(dates,countryZone.zone())).sql();
+            Predicate p=window!=null?predicate(filters,window):predicate(filters,countryZone.zone());
+            filterSql=p.sql();params.putAll(p.parameters());
+            if(window!=null)operative=mapper.createObjectNode().put("start",window.start().toString()).put("end",window.end().toString()).put("zone",window.zone());
         }
-        if(companies.isEmpty())return json("{\"postsWithRecords\":0,\"metrics\":{\"reliefRunning\":0,\"reliefOverdue\":0,\"patrolRunning\":0,\"adhocActive\":0,\"critical\":0},\"catalog\":[]}");
+        if(companies.isEmpty()){
+            JsonNode empty=json("{\"postsWithRecords\":0,\"metrics\":{\"reliefRunning\":0,\"reliefOverdue\":0,\"patrolRunning\":0,\"adhocActive\":0,\"critical\":0},\"catalog\":[]}");
+            if(operative!=null)((ObjectNode)empty).set("operativeWindow",operative);
+            return empty;
+        }
         // Sobre el índice liviano: no arma data ni lee context_json. Post identity is a UUID, not its display name.
         JsonNode result=json(scopedQuery("""
             with scoped as materialized (
@@ -690,6 +770,7 @@ public class ConsignmentExecutionResource {
             """,companies,params).getSingleResult());
         ((ObjectNode)result.path("metrics")).put("reliefOverdue",cardCount("RELIEF_OVERDUE",dated?filters:null,params,companies));
         ((ObjectNode)result.path("metrics")).put("critical",cardCount("CRITICAL",dated?filters:null,params,companies));
+        if(operative!=null)((ObjectNode)result).set("operativeWindow",operative);
         return result;
     }
 
@@ -732,13 +813,15 @@ public class ConsignmentExecutionResource {
                 ||(management!=null&&!Set.of("Tardío","No efectuado").contains(management))))return null;
             // Vence a la hora de inicio del turno (T), igual que RELIEF_STARTED_STATUS. El detalle dice el tramo con los nombres de
             // Consola: «Tardío» de T a T+120 y «No efectuado» después (NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES). Ambos suman.
-            params.put("start",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
+            params.put("start",range.getOrDefault("from",Instant.EPOCH));
             params.put("end",range.getOrDefault("to",now));params.put("reliefDue",now);
             inner="""
                 select 'rel-'||a.id::text id,'RELIEF' kind,p.id post_id,coalesce(nullif(p.name,''),'—') post,coalesce(nullif(p.code,''),'—') post_code,
                   coalesce(nullif(co.name,''),'—') company,coalesce(nullif(pt.client_name,''),'—') client,coalesce(nullif(pt.city,''),'—') city,
                   coalesce(nullif(pt.name,''),'—') point,coalesce(nullif(btrim(e.full_name),''),'Operador') responsible,sh.starts_at happened_at,
                   'Turno '||coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'sin código')||': '||case when """
+                +" "+LATE_ASSIGNMENT+" "+"""
+                   then 'Tardío, asignado después de la hora de inicio y sin relevo registrado.' when """
                 +" "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
                    then 'No efectuado, pasaron más de %1$d minutos desde la hora de inicio sin relevo registrado.'
                    else 'Tardío, sin relevo registrado desde la hora de inicio (hasta T+%1$d).' end detail,
@@ -749,7 +832,7 @@ public class ConsignmentExecutionResource {
                   (select min(st.started_at) from operator_relief_start st where st.instance_country_id=a.instance_country_id
                     and st.assignment_id=a.id and st.employee_id=coalesce(a.actual_employee_id,a.employee_id)) arrived_at,
                   case when """.formatted(NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES)
-                +" "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
+                +" "+LATE_ASSIGNMENT+" then 'Tardío' when "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
                    then 'No efectuado' else 'Tardío' end state,
                   case when sh.ends_at<=:reliefDue then 'Sin cobertura: el turno terminó sin relevo'
                        when a.actual_employee_id is not null and a.actual_employee_id is distinct from a.employee_id
@@ -767,12 +850,13 @@ public class ConsignmentExecutionResource {
             }
             if(kinds.isEmpty())return null;
             params.put("now",now);
-            params.put("cFrom",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
+            params.put("cFrom",range.getOrDefault("from",Instant.EPOCH));
             params.put("cTo",range.getOrDefault("to",now.plus(Duration.ofDays(1))));
             inner="select kind,id,post_id,post,post_code,company,client,city,point,responsible,happened_at,detail from "+ConsignmentCardQueries.CRITICAL_SQL
                 +" where company_id in (:companies) and kind in ("+String.join(",",kinds)+") and happened_at<:cTo"
-                // Pánico y novedad crítica siguen abiertos hasta resolverse: no salen por antigüedad (el límite de 30 días no los corta).
-                +" and (kind in ('PANICO','NOVEDAD') or happened_at>=:cFrom)";
+                // Pánico y novedad crítica siguen abiertos hasta resolverse: no salen por antigüedad (el inicio del período no los corta).
+                // En la vista operativa tampoco sale la cobertura: solo trae turnos que siguen abiertos, como Coberturas pendientes de la Consola.
+                +" and (kind in ('PANICO','NOVEDAD'"+(f!=null&&f.operative?",'COBERTURA'":"")+") or happened_at>=:cFrom)";
         } else throw new BadRequestException("Tarjeta inválida.");
         StringBuilder where=new StringBuilder();
         if(f!=null) {
@@ -832,7 +916,7 @@ public class ConsignmentExecutionResource {
                                  @QueryParam("page") @DefaultValue("0") int page,@QueryParam("size") @DefaultValue("20") int size) {
         if(page<0||size<1||size>100)throw new BadRequestException("Página o tamaño inválido.");
         filters.card=null;
-        Predicate predicate=predicate(filters,countryZone.zone());
+        Predicate predicate=predicate(filters);
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         ObjectNode result=mapper.createObjectNode().put("total",0).put("page",page).put("size",size);
         ArrayNode items=result.putArray("items");

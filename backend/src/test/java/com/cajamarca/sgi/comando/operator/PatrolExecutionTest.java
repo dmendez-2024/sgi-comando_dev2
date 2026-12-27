@@ -88,6 +88,29 @@ class PatrolExecutionTest {
             .post("/api/v1/operator/executions").then().statusCode(409);
     }
 
+    /**
+     * La app sube el archivo, cierra la ronda sin esperar y registra al final un Hito cumplido antes del cierre: la foto se une
+     * igual (diapositiva 46). El cierre lleva un segundo más para que la hora del Hito quede antes.
+     */
+    @Test void linksPhotoWhenItsCheckpointArrivesAfterTheRoundWasFinished() throws Exception {
+        UUID event = UUID.randomUUID(), run = UUID.randomUUID();
+        ObjectNode round = m.createObjectNode().put("action", "START").put("assignmentId", assignment.toString()).put("executionId", run.toString())
+            .put("patrolId", ids.get("patrolId").toString()).put("executedAt", Instant.now().minusSeconds(60).toString());
+        as("agente").contentType(ContentType.JSON).body(round.toString()).post("/api/v1/operator/patrol-executions").then().statusCode(200);
+        ObjectNode b = batch(event, run, upload(event, 1, ids.get("checkpointId")));
+        round.put("action", "FINISH").put("executedAt", Instant.now().plusSeconds(1).toString()).putArray("checkpointResults").addObject()
+            .put("checkpointId", ids.get("checkpointId").toString()).put("result", "CUMPLIDO").put("validatedAt", Instant.now().toString())
+            .putObject("evidence").put("captured", true);
+        as("agente").contentType(ContentType.JSON).body(round.toString()).post("/api/v1/operator/patrol-executions").then().statusCode(200).body("result", is("COMPLETA"));
+        as("coord").get("/api/operation/events/" + run + "/evidences").then().statusCode(200)
+            .body("source", is(List.of("MISSING"))).body("[0].stored", is(true));
+
+        as("agente").contentType(ContentType.JSON).body(b.toString()).post("/api/v1/operator/executions").then().statusCode(200)
+            .body("results[0].status", is("RECEIVED")).body("results[0].evidenceCount", is(1));
+        as("coord").get("/api/operation/events/" + run + "/evidences").then().statusCode(200)
+            .body("source", is(List.of("OBJECT"))).body("[0].stored", nullValue());
+    }
+
     @Test void reliefStillRoutesToReliefContract() {
         ObjectNode b = batch(UUID.randomUUID(), UUID.randomUUID(), List.of());
         ((ObjectNode) b.path("events").get(0)).put("type", "RELIEF_SUBMITTED");

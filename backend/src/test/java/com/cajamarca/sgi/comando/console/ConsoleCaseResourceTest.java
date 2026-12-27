@@ -1,5 +1,6 @@
 package com.cajamarca.sgi.comando.console;
 
+import com.cajamarca.sgi.comando.assignments.AssignmentHistory;
 import static org.junit.jupiter.api.Assertions.*;
 
 import jakarta.ws.rs.BadRequestException;
@@ -43,7 +44,7 @@ class ConsoleCaseResourceTest {
     static final Instant T = h("07:00"), END = h("19:00"), ASSIGNED = h("05:00").minus(Duration.ofDays(2));
 
     static List<ConsoleCaseResource.Event> stages(Instant assigned, Instant started, Instant sent, Instant now) {
-        return ConsoleCaseResource.reliefStages(T, END, assigned, started, sent, "Torres Jose", now, 60, EC);
+        return ConsoleCaseResource.reliefStages(T, END, assigned, null, started, sent, "Torres Jose", now, 60, EC);
     }
     static List<String> summary(List<ConsoleCaseResource.Event> events) {
         return events.stream().map(e -> LocalTime.ofInstant(e.at(), EC) + " " + e.state()).toList();
@@ -64,7 +65,7 @@ class ConsoleCaseResourceTest {
 
     @Test
     void elTurnoCortoCierraSinPasarPorPuestoSinCobertura() {
-        List<ConsoleCaseResource.Event> events = ConsoleCaseResource.reliefStages(T, h("08:30"), ASSIGNED, null, null, null, h("10:00"), 60, EC);
+        List<ConsoleCaseResource.Event> events = ConsoleCaseResource.reliefStages(T, h("08:30"), ASSIGNED, null, null, null, null, h("10:00"), 60, EC);
         assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "08:30 No efectuado"), summary(events));
     }
 
@@ -77,13 +78,25 @@ class ConsoleCaseResourceTest {
         assertEquals("Torres Jose", onTime.get(2).actor());
 
         List<ConsoleCaseResource.Event> late = stages(ASSIGNED, null, h("07:44"), h("19:30"));
-        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "07:44 Relevo Ejecutado (con obs)"), summary(late));
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "07:44 Efectuado (con obs)"), summary(late));
         assertEquals("Relevo Ejecutado Tardío (+54m)", late.get(3).detail());
 
         assertEquals("Relevo Ejecutado Tardío (+5m)", stages(ASSIGNED, null, h("06:55"), h("19:30")).getLast().detail());
         assertEquals("Relevo Ejecutado Tardío (+160m)", stages(ASSIGNED, null, h("09:30"), h("19:30")).getLast().detail());
-        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 No efectuado", "09:30 Relevo Ejecutado (con obs)"),
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 No efectuado", "09:30 Efectuado (con obs)"),
             summary(stages(ASSIGNED, null, h("09:30"), h("19:30"))));
+    }
+
+    @Test
+    void elActivoDanadoONoEncontradoDejaElEnvioConObservacion() {
+        String item = "Dañado: Radio (ACT-1) — No enciende";
+        List<ConsoleCaseResource.Event> onTime = ConsoleCaseResource.withInventory(stages(ASSIGNED, h("06:40"), h("06:50"), h("19:30")), h("06:50"), item);
+        assertEquals(List.of("06:01 Pendiente", "06:40 En curso", "06:50 Efectuado (con obs)"), summary(onTime));
+        assertEquals(item, onTime.getLast().detail());
+        List<ConsoleCaseResource.Event> late = ConsoleCaseResource.withInventory(stages(ASSIGNED, null, h("06:55"), h("19:30")), h("06:55"), item);
+        assertEquals("Relevo Ejecutado Tardío (+5m) · " + item, late.getLast().detail());
+        List<ConsoleCaseResource.Event> clean = stages(ASSIGNED, h("06:40"), h("06:50"), h("19:30"));
+        assertEquals(clean, ConsoleCaseResource.withInventory(clean, h("06:50"), null));
     }
 
     @Test
@@ -99,6 +112,73 @@ class ConsoleCaseResourceTest {
         assertEquals("Pasó la hora límite sin relevo registrado", stages(T, null, null, h("07:10")).get(1).action());
     }
 
+    static ConsoleCaseResource.Event assignedAt(String hhmm, ConsoleCaseResource.AssignedBy by) {
+        return ConsoleCaseResource.reliefStages(T, END, h(hhmm), by, null, null, "Torres Jose", h("19:30"), 60, EC).getFirst();
+    }
+
+    @Test
+    void laAsignacionEsDeLaPersonaQueLaHizo() {
+        var ana = new ConsoleCaseResource.AssignedBy("Ana Coordinadora", false, null);
+        for (var c : List.of(List.of("06:30", "Asignó a Torres Jose al turno"),
+                List.of("06:55", "Asignó a Torres Jose después de la hora límite del relevo"),
+                List.of("08:00", "Asignó a Torres Jose a las 08:00\u00a0a.\u00a0m. con el turno en curso"))) {
+            var e = assignedAt(c.get(0), ana);
+            assertEquals(c.get(1), e.action());
+            assertEquals("Ana Coordinadora", e.actor());
+            assertEquals(ConsoleCaseResource.MANUAL, e.origin());
+            var system = assignedAt(c.get(0), null);
+            assertEquals("SGI", system.actor());
+            assertEquals(ConsoleCaseResource.AUTOMATIC, system.origin());
+            assertTrue(system.action().startsWith("Quedó asignado "), system.action());
+            assertEquals(List.of(system.at(), system.state(), system.detail()), List.of(e.at(), e.state(), e.detail()), "solo cambia quién lo hizo");
+        }
+        assertEquals("Publicó la programación que asigna a Torres Jose a las 08:00\u00a0a.\u00a0m. con el turno en curso",
+            assignedAt("08:00", new ConsoleCaseResource.AssignedBy("Ana Coordinadora", true, null)).action());
+        assertEquals("Tiene 60 minutos de tolerancia para registrar el relevo · Antes el turno estaba asignado a Mora Luis.",
+            assignedAt("08:00", new ConsoleCaseResource.AssignedBy("Ana Coordinadora", false,
+                new AssignmentHistory.Move(h("08:00"), UUID.randomUUID(), "Mora Luis", UUID.randomUUID(), "Torres Jose", "Ana Coordinadora", null, null, false, null))).detail());
+        // Asignado con anticipación: los tramos son del sistema aunque se sepa quién asignó.
+        assertEquals("SGI", ConsoleCaseResource.reliefStages(T, END, ASSIGNED, ana, null, null, "Torres Jose", h("06:55"), 60, EC).getFirst().actor());
+    }
+
+    @Test
+    void elCambioDeAgenteDiceQuienEstabaQuienQuedoYQuienLoHizo() {
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID(), c = UUID.randomUUID();
+        var moves = AssignmentHistory.moves(List.<Object[]>of(
+            new Object[] {h("05:00"), null, null, a, "Agente A", "Ana", null, null},      // primera asignación: no es un cambio
+            new Object[] {h("05:10"), a, "Agente A", a, "Agente A", "Ana", null, null},   // el mismo agente: tampoco
+            new Object[] {h("05:20"), a, "Agente A", b, "Agente B", "Ana", null, "Permiso"},
+            new Object[] {h("05:30"), b, "Agente B", null, null, "Luis", null, null},     // liberado para adelantar otro turno…
+            new Object[] {h("05:40"), null, null, c, "Agente C", "Eva", "Rosa", null}));  // …y cubierto por otro
+        assertEquals(List.of("Agente A>Agente B Ana", "Agente B>Agente C Eva"), moves.stream().filter(AssignmentHistory.Move::replaced).map(x -> x.fromName() + ">" + x.toName() + " " + x.by()).toList());
+        assertEquals(List.of(true, false, false, true), moves.stream().map(AssignmentHistory.Move::vacant).toList(), "el liberado dejó el turno vacío");
+        assertEquals("Permiso", moves.get(2).reason());
+        var all = ConsoleCaseResource.changeEvents(moves, c, null);
+        assertEquals(List.of("05:20 Cambio de agente", "05:40 Cambio de agente"), summary(all));
+        assertEquals("Ana|Asignó a Agente B|Antes el turno estaba asignado a Agente A.", all.getFirst().actor() + "|" + all.getFirst().action() + "|" + all.getFirst().detail());
+        assertEquals("Antes el turno estaba asignado a Agente B · Lo retiró del turno Luis · Cambio publicado por Rosa.", all.getLast().detail());
+        assertEquals(1, ConsoleCaseResource.changeEvents(moves, a, null).size(), "el caso del primero llega hasta que dejó el turno");
+        assertEquals(List.of("05:20 Cambio de agente"), summary(ConsoleCaseResource.changeEvents(moves, c, moves.getLast())), "el que ya se contó no se repite");
+        assertEquals(List.of(), ConsoleCaseResource.changeEvents(moves, UUID.randomUUID(), null));
+    }
+
+    @Test
+    void elCambioAnteriorNoSeAtribuyeAQuienVolvioAAsignarAlMismoAgente() {
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+        Object[] change = {h("05:20"), a, "Agente A", b, "Agente B", "Ana", null, null};
+        var once = AssignmentHistory.moves(List.<Object[]>of(change));
+        assertEquals("Ana", ConsoleCaseResource.arrivalOf(once, b).by());
+        assertNull(ConsoleCaseResource.arrivalOf(once, a), "el agente vigente es otro");
+        for (List<Object[]> again : List.of(
+                List.<Object[]>of(change, new Object[] {h("07:30"), b, "Agente B", b, "Agente B", "Luis", null, null}),
+                List.<Object[]>of(change, new Object[] {h("06:00"), b, "Agente B", null, null, "Luis", null, null}, new Object[] {h("07:30"), null, null, b, "Agente B", "Luis", null, null}))) {
+            var moves = AssignmentHistory.moves(again);
+            assertEquals(1, moves.stream().filter(AssignmentHistory.Move::replaced).count());
+            assertNull(ConsoleCaseResource.arrivalOf(moves, b));
+        }
+        assertNull(ConsoleCaseResource.arrivalOf(List.of(), b));
+    }
+
     @Test
     void conCoberturaTardiaSoloCuentaTrasLaToleranciaYQuedaTardio() {
         assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "19:00 Tardío"), summary(stages(h("08:00"), null, null, h("19:30"))));
@@ -107,11 +187,11 @@ class ConsoleCaseResourceTest {
         assertEquals(List.of("08:00 Tardío", "08:30 Efectuado"), summary(withinGrace));
         assertNull(withinGrace.getLast().detail());
         List<ConsoleCaseResource.Event> afterGrace = stages(h("08:00"), null, h("09:15"), h("19:30"));
-        assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "09:15 Relevo Ejecutado (con obs)"), summary(afterGrace));
+        assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "09:15 Efectuado (con obs)"), summary(afterGrace));
         // Asignado 08:00 con 60 min de tolerancia: el retraso se cuenta desde 09:00, no desde T−10 (06:50).
         assertEquals("Relevo Ejecutado Tardío (+15m)", afterGrace.getLast().detail());
         // Exactamente en T+120 el relevo todavía es tardío ejecutado: no aparece antes el tramo «No efectuado».
-        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 Relevo Ejecutado (con obs)"),
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 Efectuado (con obs)"),
             summary(stages(ASSIGNED, null, h("09:00"), h("19:30"))));
         assertEquals(List.of(), stages(h("19:30"), null, null, h("20:00")));
     }

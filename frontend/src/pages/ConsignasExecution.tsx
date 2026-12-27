@@ -1,19 +1,21 @@
 import DataTable from '../ui/DataTable';
 import SidePanel from '../ui/SidePanel';
-import {RecordFields, RecordSummary, RecordTimeline, RecordView} from '../ui/RecordView';
+import {RecordFields, RecordView} from '../ui/RecordView';
+import {RecordCard, RecordCardTimeline} from '../ui/RecordCard';
+import {ExecutionSummaryCard} from './ExecutionSummaryCard';
 import {DialogSurface} from '../ui/DialogSurface';
 import {DateInput} from '../ui/DateInput';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
-  AlertTriangle, ClipboardList, Clock3, Upload,
+  AlertTriangle, ClipboardList, Clock3, Gauge, History, Upload,
   FileText, FilterX, RefreshCw, Search, ShieldCheck,
   CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban, LayoutList,
-  Briefcase, Building2, CalendarDays, Camera, MapPin, UserRound
+  Briefcase, Building2, CalendarDays, MapPin, UserRound, ScanFace, MessageSquareText
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import {usePostLabel} from '../ui/postLabel';
 import {missingText} from '../ui/missing';
-import {PhotoEvidenceGallery, ReferenceImageGallery, ReliefInventoryCards, type ReliefInventoryItem} from '../components/PhotoEvidenceGallery';
+import {PhotoEvidenceGallery, ReliefInventoryCards, type ReliefInventoryItem} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import PeriodBar from '../components/PeriodBar';
@@ -22,7 +24,8 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsignasExecution.css';
-import {formatGuayaquilDayMonthTime, formatGuayaquilTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
+import {dateFormatter, formatGuayaquilDayMonthTime, formatGuayaquilTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
+import {checkpointPhotoIds, observationSummary, PatrolExecutionLog, PatrolProgress, patrolVisint, withSentReferences, type CheckpointReview} from './PatrolVisintReview';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import {Tabs} from '../ui/Tabs';
 import {TextInput, Textarea} from '../ui/Field';
@@ -31,7 +34,8 @@ import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError} from '../lib/errors';
-import {managementDisplay, managementTone, WITH_OBSERVATION} from './trayStates';
+import {EXECUTIONS_REFRESH_MS} from '../ui/timing';
+import {managementTone, VISINT_REJECTED_REASON, WITH_OBSERVATION} from './trayStates';
 import CaseTraceability from '../components/CaseTraceability';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
@@ -45,6 +49,8 @@ type Execution={
   evidenceEventId?:string;
   photoCount?:number;
   inventoryItems?:ReliefInventoryItem[];
+  /** Solo relevos: motivo de «(con obs)» que da el servidor en el detalle. */
+  observationReason?:string|null;
   type:ExecutionType;
   code:string;
   name:string;
@@ -69,6 +75,7 @@ type Execution={
   comment?:string;
   timeline:TimelineEvent[];
   checkpointEvents?:{name?:string;validatedAt?:string}[];
+  checkpointReviews?:CheckpointReview[];
   reviewRequest?:ReviewRequestData;
   compliance?:boolean;
   postClosure?:{scheduledEndAt:string;inventoryNotes:string;postCondition:string;consignmentsNotes:string;noveltiesNotes:string;observations:string};
@@ -106,8 +113,8 @@ type Filters={
   responsible:string;
   dateFrom:string;
   dateTo:string;
-  /** 'true' = vista operativa: el período más lo que sigue pendiente de días anteriores. */
-  carryOver:'true'|'false';
+  /** 'true' = vista operativa: turno actual y el anterior, la misma ventana de la Consola (la calcula el servidor; las fechas no se usan). */
+  operative:'true'|'false';
 };
 
 const DATA:Execution[]=[
@@ -170,14 +177,20 @@ const latestDate=new Date();
 const operatingDate=toGuayaquilDateKey;
 const defaultTo=operatingDate(latestDate);
 const daysBefore=(days:number)=>{const day=new Date(latestDate);day.setDate(day.getDate()-days);return operatingDate(day)};
-/** Abre en la vista operativa (hoy y lo pendiente de días anteriores); el historial se elige con los períodos de abajo. */
-const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',management:'',responsible:'',dateFrom:defaultTo,dateTo:defaultTo,carryOver:'true'};
+/** Abre en la vista operativa (turno actual y el anterior); el historial se elige con los períodos de abajo. */
+const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',management:'',responsible:'',dateFrom:defaultTo,dateTo:defaultTo,operative:'true'};
 type Period='OPERATIVE'|'LAST_7'|'LAST_30'|'CUSTOM';
 const PERIODS:{value:Exclude<Period,'CUSTOM'>;label:string}[]=[{value:'OPERATIVE',label:'Operativa'},{value:'LAST_7',label:'7 días'},{value:'LAST_30',label:'30 días'}];
-const periodDates=(period:Exclude<Period,'CUSTOM'>)=>period==='OPERATIVE'?{dateFrom:defaultTo,dateTo:defaultTo,carryOver:'true' as const}
-  :{dateFrom:daysBefore(period==='LAST_7'?6:29),dateTo:defaultTo,carryOver:'false' as const};
-const periodOf=(f:Filters):Period=>f.carryOver==='true'?'OPERATIVE':f.dateTo===defaultTo&&f.dateFrom===daysBefore(6)?'LAST_7':f.dateTo===defaultTo&&f.dateFrom===daysBefore(29)?'LAST_30':'CUSTOM';
+const periodDates=(period:Exclude<Period,'CUSTOM'>)=>period==='OPERATIVE'?{dateFrom:defaultTo,dateTo:defaultTo,operative:'true' as const}
+  :{dateFrom:daysBefore(period==='LAST_7'?6:29),dateTo:defaultTo,operative:'false' as const};
+const periodOf=(f:Filters):Period=>f.operative==='true'?'OPERATIVE':f.dateTo===defaultTo&&f.dateFrom===daysBefore(6)?'LAST_7':f.dateTo===defaultTo&&f.dateFrom===daysBefore(29)?'LAST_30':'CUSTOM';
 const dayLabel=(day:string)=>day.split('-').reverse().join('/');
+/** Ventana operativa con la que el servidor calculó el resumen: la pantalla dice exactamente el rango consultado. */
+type OperativeWindow={start:string;end:string;zone:string};
+const windowLabel=(window:OperativeWindow)=>{
+  const hour=dateFormatter('es-EC',{timeZone:window.zone,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+  return {start:hour.format(new Date(window.start)),end:hour.format(new Date(window.end))};
+};
 
 const typeLabel=(type:ExecutionType)=>type==='RELIEF'?'Relevo':type==='PATROL'?'Patrulla':'Consigna ad-hoc';
 const statusLabel=(status:ExecutionStatus)=>({IN_PROGRESS:'En curso',COMPLETED:'Completada',OVERDUE:'Vencida',PENDING:'Pendiente',CRITICAL:'Crítica',MISSING:'Faltante'}[status]);
@@ -197,7 +210,7 @@ const executionStatusLabel=(row:Execution)=>row.type==='PATROL'&&row.status==='C
 const executionStatusCatalog=(row:Execution)=>row.type==='PATROL'?PATROL_EXECUTION_STATUS:EXECUTION_STATUS;
 /**
  * Estado de ejecución con los nombres de la pizarra, igual que la Consola: Pendiente (consigna propuesta por revisar), En curso,
- * Efectuado, Efectuado parcialmente (patrulla con hitos sin registrar), «(con obs)» si el Agente dejó observación, Tardío y
+ * Efectuado, Efectuado parcialmente (patrulla con hitos sin registrar), «(con obs)» con su motivo (observationReason), Tardío y
  * No efectuado (relevo iniciado y no enviado: hasta T+120 y después; patrulla omitida o no ejecutada).
  */
 const OBS=(label:string)=>label+WITH_OBSERVATION;
@@ -207,20 +220,21 @@ const MANAGEMENT_BY_TYPE:Record<Filters['type'],readonly string[]>={
   PATROL:['En curso','Efectuado',OBS('Efectuado'),'Efectuado parcialmente',OBS('Efectuado parcialmente'),'No efectuado'],
   ADHOC:['Pendiente','Efectuado',OBS('Efectuado'),'No efectuado'],
 };
-/** En un relevo, «Efectuado (con obs)» se lee «Relevo Ejecutado (con obs)»; el filtro usa el mismo valor. */
-const managementText=(row:Execution)=>row.management?managementDisplay(row.management,row.type==='RELIEF'):null;
+/** Por qué quedó «(con obs)»: el relevo lo trae del servidor; en patrullas y consignas la única causa es la foto rechazada. */
+const observationReason=(row:Execution)=>!row.management?.endsWith(WITH_OBSERVATION)?'':row.type==='RELIEF'?row.observationReason??'':VISINT_REJECTED_REASON;
 /** Al cambiar el tipo, un estado que ese tipo no tiene deja de filtrar. */
 const fitManagement=(f:Filters):Filters=>f.management&&!MANAGEMENT_BY_TYPE[f.type].includes(f.management)?{...f,management:''}:f;
 /** Insignia del estado de ejecución; las filas de tarjeta (puesto o alerta) conservan su texto. */
 function ExecutionStateBadge({row}:{row:Execution}){
   if(row.statusText)return <>{row.statusText}</>;
-  return row.management?<StatusBadge label={managementText(row)!} tone={managementTone(row.management)}/>
+  return row.management?<StatusBadge label={row.management} tone={managementTone(row.management)}/>
     :<StatusBadge status={row.status} catalog={executionStatusCatalog(row)}/>;
 }
 const typeIcon=(type:ExecutionType)=>type==='RELIEF'?<RefreshCw size={15}/>:type==='PATROL'?<CarFront size={15}/>:<FileText size={15}/>;
 // Una patrulla en curso llega con finishedAt vacío: Intl lanza RangeError con fechas inválidas y tumba la pantalla.
 const toDate=(value?:string|null)=>{if(!value)return null;const d=new Date(value);return Number.isNaN(d.getTime())?null:d};
 const formatDateTime=(value?:string|null)=>{const d=toDate(value);return d?formatGuayaquilDayMonthTime(d):'—'};
+
 const dateOnly=(value:string)=>(value??'').slice(0,10);
 const formatTime=(value?:string|null)=>{const d=toDate(value);return d?formatGuayaquilTime(d):'en curso'};
 function withinScope(row:Execution,scope:Scope){if(scope.companies&&!scope.companies.includes(row.companyCode))return false;if(scope.zone&&row.zone!==scope.zone)return false;if(scope.region&&row.region!==scope.region)return false;return true}
@@ -262,20 +276,42 @@ function reviewRequestToExecution(request:any):Execution{
     timeline:[{id:`submitted-${request.id}`,at:submittedAt,title:'Consigna recibida desde SGI Operador',detail:request.instruction || 'Pendiente de revisión',state:'PENDING'}]
   };
 }
+type CheckpointMilestone={name:string;validatedAt?:string;photos:number};
+/**
+ * Un evento por hito. La bandeja junta el cierre del hito (patrol_checkpoint_execution) con cada foto enviada (task_execution,
+ * que se repite cuando VISINT no aprueba): el mismo hito llega varias veces seguidas, porque viene ordenado por hito y hora.
+ * Queda la hora de su último registro y cuántas fotos se enviaron.
+ */
+function checkpointMilestones(events:unknown):CheckpointMilestone[]{
+  const out:CheckpointMilestone[]=[];
+  if(!Array.isArray(events))return out;
+  const time=(value?:string)=>toDate(value)?.getTime()??0;
+  for(const event of events as {name?:string;result?:string;validatedAt?:string}[]){
+    const name=event.name??'',photo=event.result==='RECEIVED'?1:0,last=out[out.length-1];
+    if(last&&last.name===name){
+      last.photos+=photo;
+      if(time(event.validatedAt)>time(last.validatedAt))last.validatedAt=event.validatedAt;
+    }else out.push({name,validatedAt:event.validatedAt,photos:photo});
+  }
+  return out;
+}
 function patrolExecutionToExecution(item:any):Execution{
   const completed=Number(item.completedCheckpoints||0),total=Number(item.totalCheckpoints||0);
+  const milestones=checkpointMilestones(item.checkpointEvents);
   return {
     id:`patrol-execution-${item.id}`,type:'PATROL',code:item.patrolCode,name:item.patrolName,
     evidenceEventId:String(item.id),
     client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||'—',post:item.postName||'—',responsible:item.submittedBy||'Operador',zone:'',region:'',
-    checkpointEvents:Array.isArray(item.checkpointEvents)?item.checkpointEvents:[],
+    checkpointEvents:milestones,
+    checkpointReviews:Array.isArray(item.checkpointReviews)?(item.checkpointReviews as CheckpointReview[]).map(withSentReferences):undefined,
     // El cierre determina el estado de ejecución; el resultado de los hitos pertenece al cumplimiento.
     status:item.finishedAt?'COMPLETED':'IN_PROGRESS',priority:'MEDIUM',start:item.startedAt,end:item.finishedAt,
     progressCurrent:completed,progressTotal:total,progressUnit:'hitos',result:`${completed}/${total} hitos registrados · ${item.finishedAt?'Finalizada':'Falta finalizar'} · ${item.protocolCode}`,
     timeline:[
       {id:`start-${item.id}`,at:item.startedAt,title:'Inicio de patrulla',detail:`${item.protocolCode} · ${item.protocolName}`,state:'DONE'},
-      ...(item.checkpointEvents||[]).map((event:any,index:number)=>({id:`checkpoint-${item.id}-${index}`,at:event.validatedAt,title:`Hito ${index+1} registrado`,detail:event.name,state:'DONE' as const})),
+      ...milestones.map((event,index)=>({id:`checkpoint-${item.id}-${index}`,at:event.validatedAt??'',title:`Hito ${index+1} registrado`,
+        detail:event.photos>1?`${event.name} · ${event.photos} fotos enviadas`:event.name,state:'DONE' as const})),
       ...(item.finishedAt?[{id:`finish-${item.id}`,at:item.finishedAt,title:'Patrulla finalizada',detail:item.result,state:'DONE' as const}]:[])
     ]
   };
@@ -340,7 +376,7 @@ function reliefToExecution(item:any):Execution{
     :'Pendiente';
   return {
     id:`relief-${item.reliefId}`,evidenceEventId:String(item.reliefId),photoCount:evidenceCount,type:'RELIEF',
-    inventoryItems:Array.isArray(item.inventoryReport?.items)?item.inventoryReport.items:[],
+    inventoryItems:Array.isArray(item.inventoryReport?.items)?item.inventoryReport.items:[],observationReason:item.observationReason??null,
     code:`REL-${String(item.reliefId).slice(0,8).toUpperCase()}`,name:item.pointName==='Coordinación'?'Relevo de coordinación':'Relevo de puesto',
     client:item.clientName||context.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||context.pointName||'—',post:item.postName||context.postName||'—',
@@ -442,6 +478,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const [catalog,setCatalog]=useState<CatalogEntry[]>([]);
   const [metrics,setMetrics]=useState<Metrics>(EMPTY_METRICS);
   const [postsWithRecords,setPostsWithRecords]=useState<number|null>(null);
+  const [operativeWindow,setOperativeWindow]=useState<OperativeWindow|null>(null);
   const [summaryLoaded,setSummaryLoaded]=useState(false);
   const [summaryWarning,setSummaryWarning]=useState('');
   const [loadWarnings,setLoadWarnings]=useState<string[]>([]);
@@ -493,10 +530,44 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     setSummaryLoaded(false);setPostsWithRecords(null);setSummaryWarning('');
     if(validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo))return ()=>{current=false};
     void api.consignmentExecutionsSummary(appliedFilters).then(result=>{
-      if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);setSummaryLoaded(true);}
-    }).catch(error=>{if(current)setSummaryWarning(apiMessage(error,'No fue posible cargar el resumen completo ni los catálogos.'))});
+      if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);setOperativeWindow(result.operativeWindow??null);setSummaryLoaded(true);}
+    }).catch(error=>{if(current){setOperativeWindow(null);setSummaryWarning(apiMessage(error,'No fue posible cargar el resumen completo ni los catálogos.'))}});
     return ()=>{current=false};
   },[user,refresh,appliedFilters]);
+
+  /** Una carga o una exportación en curso pausa el refresco: no se piden dos veces los mismos datos. */
+  const refreshPaused=useRef(false);
+  /** Sube en cada refresco con el detalle abierto: el historial de la Consola se vuelve a pedir al mismo ritmo. */
+  const [historyRevision,setHistoryRevision]=useState(0);
+  useEffect(()=>{refreshPaused.current=pendingSources.length>0||exporting},[pendingSources,exporting]);
+  // Refresco silencioso: a diferencia de la carga normal, no vacía la tabla ni el detalle mientras llega la respuesta.
+  // Con una revisión de consigna en curso el detalle no se toca, para no cambiar lo que se está decidiendo.
+  useEffect(()=>{
+    if(validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo))return;
+    let current=true;
+    const timer=window.setInterval(()=>{
+      if(document.visibilityState!=='visible'||refreshPaused.current)return;
+      const revision=loadRevision.current;
+      const request=detailCard
+        ?api.consignmentExecutionsCard(card,appliedFilters,page,pageSize)
+        :api.consignmentExecutions(listFilters,page,pageSize);
+      void request.then(result=>{
+        if(!current||revision!==loadRevision.current)return;
+        const lastPage=Math.max(0,Math.ceil(result.total/pageSize)-1);
+        if(page>lastPage){setPage(lastPage);return;}
+        setRows(detailCard?(result.items as CardRow[]).map(cardRowToExecution):result.items.map(coordinatedExecution));
+        setTotal(result.total);
+      }).catch(()=>{});
+      void api.consignmentExecutionsSummary(appliedFilters).then(result=>{
+        if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);setOperativeWindow(result.operativeWindow??null);}
+      }).catch(()=>{});
+      if(!inspectorId||decision)return;
+      setHistoryRevision(value=>value+1);
+      if(inspectorId.startsWith('relief-'))void api.consignmentRelief(inspectorId.slice('relief-'.length)).then(item=>{if(current)setReliefDetail(reliefToExecution(item))}).catch(()=>{});
+      else void api.consignmentExecution(inspectorId).then(item=>{if(current)setSelectedExecution(coordinatedExecution(item))}).catch(()=>{});
+    },EXECUTIONS_REFRESH_MS);
+    return ()=>{current=false;window.clearInterval(timer)};
+  },[user,listFilters,detailCard,card,appliedFilters,page,pageSize,inspectorId,decision]);
 
   useEffect(()=>{
     const executionId=initialCaseId.startsWith('patrol:')
@@ -539,10 +610,16 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   // Relevo solo iniciado: todavía no tiene fotos, inventario ni fotos de referencia que mostrar.
   // Relevo sin finalizar (en curso o vencido): todavía no tiene fotos ni inventario.
   const reliefInProgress=inspected?.type==='RELIEF'&&(!!inspected.scheduled||inspected.status==='IN_PROGRESS'||inspected.status==='OVERDUE');
+  /** Fotos que ya se ven junto a cada hito en «VISINT y observaciones por hito»: las galerías sueltas no las repiten. */
+  const shownPhotos=checkpointPhotoIds(inspected?.checkpointReviews??[]);
+  // Patrulla con hitos registrados: progreso por pasos y «Registro de ejecución» con las fotos, como en la diapositiva 47.
+  const progressPercent=inspected?Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100):0;
+  const patrolLog=inspected?.type==='PATROL'&&!!inspected.checkpointReviews?.length;
+  const timelineEdge=(prefix:string)=>{const event=inspected?.timeline.find(item=>item.id.startsWith(prefix));return event?{at:event.at,detail:event.detail}:null};
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
-  /** Cambiar una fecha a mano pasa a un período personalizado (sin arrastrar pendientes). */
-  function setDate(key:'dateFrom'|'dateTo',value:string){setFilters(prev=>({...prev,[key]:value,carryOver:'false'}))}
+  /** Cambiar una fecha a mano pasa a un período personalizado, por días de calendario. */
+  function setDate(key:'dateFrom'|'dateTo',value:string){setFilters(prev=>({...prev,[key]:value,operative:'false'}))}
   /** Los períodos predefinidos se aplican al instante; el resto de los filtros aplicados se conserva. */
   function applyPeriod(period:Exclude<Period,'CUSTOM'>){
     const dates=periodDates(period);
@@ -581,7 +658,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     const baseHeader=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado de ejecución','Progreso'];
     const overdue=card==='RELIEF_OVERDUE';
     const header=overdue?OVERDUE_HEADER:baseHeader;
-    const toRows=(r:Execution)=>overdue?[overdueRow(r)]:[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??managementText(r)??executionStatusLabel(r),r.result]];
+    const toRows=(r:Execution)=>overdue?[overdueRow(r)]:[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??r.management??executionStatusLabel(r),r.result]];
     const onProgress=(done:number,all:number)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`);
     try{
       if(detailCard){
@@ -601,11 +678,13 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     finally{setExporting(false);setExportProgress('');}
   }
 
+  const operativeHours=operativeWindow?windowLabel(operativeWindow):null;
+
   return <div className="cns-page nov-page cj-pilot">
     <div className="cns-topbar nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Consignas</h1><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
-    <PeriodBar value={periodOf(appliedFilters)} onChange={applyPeriod} note={appliedFilters.carryOver==='true'
-        ?`Vista operativa: hoy ${dayLabel(appliedFilters.dateTo)} y pendientes de días anteriores (hasta 30 días).`
+    <PeriodBar value={periodOf(appliedFilters)} onChange={applyPeriod} note={appliedFilters.operative==='true'
+        ?`Vista operativa: turno actual y las 12 h anteriores${operativeHours?` (${operativeHours.start} a ${operativeHours.end})`:''}.`
         :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}/>
 
     <KpiGrid label="Indicadores de consignas">
@@ -631,7 +710,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Tipo de consigna"><SearchableSelect ariaLabel="Tipo de consigna" showSearch={false} value={filters.type} onChange={value=>setFilters(prev=>fitManagement({...prev,type:value as Filters['type']}))} options={[{"value":"ALL","label":"Todos"},{"value":"RELIEF","label":"Relevos"},{"value":"PATROL","label":"Patrullas"},{"value":"ADHOC","label":"Consignas ad-hoc"}]}/></Field>
             <Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" showSearch={false} value={filters.management} onChange={value=>set('management',value)}
-              options={[{value:'',label:'Todos'},...MANAGEMENT_BY_TYPE[filters.type].map(value=>({value,label:managementDisplay(value,filters.type==='RELIEF')}))]}/></Field>
+              options={[{value:'',label:'Todos'},...MANAGEMENT_BY_TYPE[filters.type].map(value=>({value,label:value}))]}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
             <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>setDate('dateFrom',value??'')}/>
             <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>setDate('dateTo',value??'')}/>
@@ -641,7 +720,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {summaryWarning&&<div role="alert" className="cns-validation-error"><AlertTriangle size={16}/><span>{summaryWarning}</span><button type="button" onClick={()=>void refreshExecutions()}>Reintentar</button></div>}
           {loadWarnings.map(message=><div className="cns-validation-error" key={message}><AlertTriangle size={16}/><span>{message}</span></div>)}
           {pendingSources.length>0&&<div role="status" className="cns-rules-note">Cargando {pendingSources.join(', ')}… El total se mostrará al terminar la consulta.</div>}
-          <div className="cns-search-actions nov-actions"><button type="button" className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setCard('');setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button type="button" className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>
+          <div className="cns-search-actions nov-actions"><button type="button" className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setCard('');setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>{filters.operative==='true'&&operativeHours?<>Vista operativa: se consulta del <strong>{operativeHours.start}</strong> al <strong>{operativeHours.end}</strong>. Al cambiar una fecha se consultan días completos. </>:null}Fechas obligatorias · rango máximo de 1 año</span></div><button type="button" className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>
         </FilterAccordion>
 
         <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>{card?`Ejecuciones · ${CARD_LABELS[card]}`:'Ejecuciones'} ({total??'—'})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div>
@@ -685,48 +764,61 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
         <button type="button" className="cj-side-panel__danger" onClick={beginDiscard}><Ban size={15} aria-hidden="true"/>Rechazar consigna</button>
         <button type="button" className="cj-side-panel__primary" onClick={()=>void beginApprove()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar e incorporar</button>
       </>}>
-        <RecordView className="cns-inspector-body">
-          <RecordSummary type={typeLabel(inspected.type)} typeIcon={typeIcon(inspected.type)} title={inspected.name}
-            status={<ExecutionStateBadge row={inspected}/>}/>
-          <RecordFields items={[
-            {icon:Building2,label:'Cliente',value:inspected.client||'—'},
-            {icon:Briefcase,label:'Compañía',value:inspected.company||'—'},
-            {icon:MapPin,label:'Ciudad',value:inspected.city||'—'},
-            {icon:MapPin,label:'Punto',value:inspected.point||'—'},
-            {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:inspected.post,point:inspected.point,client:inspected.client}),'Sin Puesto')},
-            {icon:UserRound,label:'Responsable',value:inspected.responsible||'—'},
-            {icon:AlertCircle,label:'Prioridad',value:priorityLabel(inspected.priority)},
-            {icon:CalendarDays,label:inspected.compliance?'Fecha y hora de ejecución':inspected.scheduled?'Hora de inicio del turno':'Fecha y hora de inicio',value:formatDateTime(inspected.start)},
-            !inspected.scheduled&&{icon:Clock3,label:inspected.compliance?'Registro recibido':'Fecha y hora de fin',value:formatDateTime(inspected.end)},
-            {icon:ShieldCheck,label:'Estado de ejecución',value:managementText(inspected)??executionStatusLabel(inspected)},
-            {icon:ClipboardList,label:'Resultado',value:inspected.result||'—'},
-            inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
-            inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
-          ]}/>
-          {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% {inspected.type==='PATROL'?'registrados':'completado'}</span></section>}
-          {inspected.postClosure&&<RecordFields items={[
+        <RecordView className="cns-inspector-body cj-record-cards">
+          {/* Cabecera como en la diapositiva 47: tarjeta con el tipo y el estado, y los datos en dos columnas. */}
+          <ExecutionSummaryCard type={typeLabel(inspected.type)} typeIcon={typeIcon(inspected.type)} title={inspected.name}
+            status={<ExecutionStateBadge row={inspected}/>}
+            left={[
+              {icon:Building2,label:'Cliente',value:inspected.client||'—'},
+              {icon:MapPin,label:'Ciudad',value:inspected.city||'—'},
+              {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:inspected.post,point:inspected.point,client:inspected.client}),'Sin Puesto')},
+              {icon:CalendarDays,label:inspected.compliance?'Ejecución':inspected.scheduled?'Inicio del turno':'Inicio',value:formatDateTime(inspected.start)},
+              {icon:AlertCircle,label:'Prioridad',value:priorityLabel(inspected.priority),tone:inspected.priority==='CRITICAL'||inspected.priority==='HIGH'?'danger':'info'},
+            ]}
+            right={[
+              {icon:Briefcase,label:'Compañía',value:inspected.company||'—'},
+              {icon:MapPin,label:'Punto',value:inspected.point||'—'},
+              {icon:UserRound,label:'Responsable',value:inspected.responsible||'—'},
+              !inspected.scheduled&&{icon:Clock3,label:inspected.compliance?'Registro recibido':'Fin',value:formatDateTime(inspected.end)},
+              {icon:ClipboardList,label:'Resultado',value:inspected.result||'—',tone:inspected.result?(inspected.management?managementTone(inspected.management):'neutral'):undefined},
+            ]}
+            wide={[
+              !!observationReason(inspected)&&{icon:AlertTriangle,label:'Motivo de la observación',value:observationReason(inspected)},
+              inspected.checkpointReviews&&{icon:ScanFace,label:'Cumplimiento VISINT',value:<StatusBadge {...patrolVisint(inspected.checkpointReviews)}/>},
+              inspected.checkpointReviews&&{icon:MessageSquareText,label:'Observación del agente',value:observationSummary(inspected.checkpointReviews)},
+              inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
+              inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
+            ]}/>
+          {patrolLog&&<PatrolProgress reviews={inspected.checkpointReviews!} total={inspected.progressTotal}/>}
+          {!inspected.compliance&&!patrolLog&&<RecordCard icon={Gauge} title={`Progreso ${inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}`} count={`${inspected.progressCurrent}/${inspected.progressTotal}`}>
+            <div className="cns-progress-bar"><div><i style={{width:`${progressPercent}%`}}/></div><span>{progressPercent}% {inspected.type==='PATROL'?'registrados':'completado'}</span></div>
+          </RecordCard>}
+          {patrolLog&&<PatrolExecutionLog key={inspected.id} reviews={inspected.checkpointReviews!} eventId={inspected.evidenceEventId}
+            start={timelineEdge('start-')} finish={timelineEdge('finish-')}/>}
+          {inspected.postClosure&&<RecordCard><RecordFields items={[
             {icon:CalendarDays,label:'Fin programado',value:formatDateTime(inspected.postClosure.scheduledEndAt)},
             {icon:ClipboardList,label:'Inventario',value:inspected.postClosure.inventoryNotes||'—'},
             {icon:ShieldCheck,label:'Estado del puesto',value:inspected.postClosure.postCondition||'—'},
             {icon:FileText,label:'Consignas',value:inspected.postClosure.consignmentsNotes||'—'},
             {icon:AlertTriangle,label:'Novedades',value:inspected.postClosure.noveltiesNotes||'—'},
             Boolean(inspected.postClosure.observations)&&{icon:FileText,label:'Observaciones',value:inspected.postClosure.observations},
-          ]}/>}
-          {inspected.compliance?<RecordFields items={[{icon:Camera,label:'Fotos declaradas por el agente',value:String(inspected.photoCount??0)}]}/>
-            :inspected.omitted?<p role="status" className="cns-rules-note">Patrulla omitida: el Agente no la ejecutó en su horario, así que no hay fotografías ni hitos.</p>
+          ]}/></RecordCard>}
+          {inspected.omitted?<p role="status" className="cns-rules-note">Patrulla omitida: el Agente no la ejecutó en su horario, así que no hay fotografías ni hitos.</p>
             :reliefInProgress?<p role="status" className="cns-rules-note">{inspected.scheduled?'Relevo sin iniciar: las fotografías y el inventario se registran cuando el Agente lo inicia y lo finaliza.':'Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.'}</p>
-            :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}
-              patrolLabels={inspected.type==='PATROL'?(inspected.checkpointEvents??[]).map((event:any)=>event.name||''):[]}/>}
+            // Las fotos de los hitos ya están en el «Registro de ejecución»; aquí solo quedan las demás (puntos creados en campo, fotos que no llegaron).
+            :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} withReferences={!inspected.postClosure} declaredCount={Math.max(0,(inspected.photoCount??0)-shownPhotos.evidence.length)} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}
+              excludeIds={shownPhotos.evidence} excludeReferenceIds={shownPhotos.references} patrolLabels={inspected.type==='PATROL'?(inspected.checkpointEvents??[]).map((event:any)=>event.name||''):[]}/>}
           {inspected.type==='RELIEF'&&!inspected.postClosure&&!reliefInProgress&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
-          {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&!inspected.omitted&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           {/* Relevo, consigna no cumplida y patrulla omitida: el «Historial / Trazabilidad» de su caso en la Consola, solo con los pasos
               del Estado de ejecución (la resolución del monitorista, el incidente y la sanción se gestionan en la Consola). */}
           {(()=>{
-            const milestones=<RecordTimeline title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}
-              items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail,tone:event.state.toLowerCase()}))}/>;
+            const milestones=<RecordCardTimeline icon={History} title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}
+              items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail}))}/>;
             // Si el historial de la Consola no carga, quedan los hitos de la ejecución en vez de un error.
+            // La patrulla con «Registro de ejecución» ya muestra sus eventos: «Últimos eventos» los repetiría.
+            if(patrolLog&&!(inspected.caseId&&CONSOLE_HISTORY.has(user)))return null;
             return inspected.caseId&&CONSOLE_HISTORY.has(user)
-              ?<CaseTraceability part="trace" executionOnly fallback={milestones} caseId={inspected.caseId} trayType={CONSOLE_TRAY_TYPE[inspected.type]} user={user}/>
+              ?<CaseTraceability part="trace" cards executionOnly fallback={milestones} caseId={inspected.caseId} trayType={CONSOLE_TRAY_TYPE[inspected.type]} user={user} revision={historyRevision}/>
               :milestones;
           })()}
         </RecordView>

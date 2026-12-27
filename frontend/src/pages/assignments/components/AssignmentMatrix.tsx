@@ -2,7 +2,7 @@ import {memo,useLayoutEffect,useRef} from 'react';
 import {Clock3,Info} from 'lucide-react';
 import {COORDINATION_POINT_ID,ROLE_LABEL} from '../constants';
 import {dayName,formatDate} from '../lib/dates';
-import {metricClass} from '../lib/rules';
+import {cycleColor,cycleFrame,metricClass} from '../lib/rules';
 import {scheduleText,shiftLabel} from '../lib/shifts';
 import type {Assignment,Evaluation,Point,Post,RowDef,SelectionBounds,Shift,CellCoord} from '../types';
 import MatrixCell,{type CellActions} from './MatrixCell';
@@ -32,7 +32,7 @@ const PostInfo=memo(function PostInfo({post,metrics,onClick}:{post:Post;metrics:
     <div className="post-info-headline"><div className="post-info-title"><strong>{post.code}</strong><span>{post.name}</span></div>{isCoordination?<div className="post-tier-inline"><span>COO</span><b>{post.coordinationType==='SUPERVISION'?'SUP':'MON'}</b></div>:<div className={`post-tier-inline post-tier-${post.tier}`}><span>TIER</span><b>{post.tier}</b></div>}</div>
     <em>{metrics.hours} h/semana requeridas</em>
         {isCoordination?<div className="post-metrics"><span>Rol: <b>{ROLE_LABEL[post.requiredRoleCode??'']??post.requiredRoleCode}</b></span><span>{post.routeName?`Ruta: ${post.routeName}`:'Sin ruta requerida'}</span></div>:<div className="post-metrics">IC: <b className={metrics.ic==null?'':metricClass(metrics.ic)}>{metrics.ic==null?'—':`${metrics.ic}%`}</b><span>ID: <b className={metrics.id==null?'':metricClass(metrics.id)}>{metrics.id==null?'—':`${metrics.id}/100`}</b></span></div>}
-    <div className={`cycle-chip ${post.cycleLengthDays?'':'missing'}`}>{post.cycleLengthDays?<><b>{post.rotationCode}</b><span>Ciclo {post.cycleLengthDays} días</span></>:<span>Ciclo no informado</span>}</div>
+    <div className={`cycle-chip ${post.cycleLengthDays?'':'missing'}`} style={post.cycleLengthDays&&post.cycleAnchorDate?{borderColor:cycleColor(post.id),color:cycleColor(post.id)}:undefined}>{post.cycleLengthDays?<><b>{post.rotationCode}</b><span>Ciclo {post.cycleLengthDays} días</span></>:<span>Ciclo no informado</span>}</div>
     <button type="button" className="post-more"><Info size={11}/>{isCoordination?'Información de Coordinación':'Más información'}</button>
   </div>;
 });
@@ -61,18 +61,21 @@ export default function AssignmentMatrix(p:MatrixProps){
           <div className={`point-band ${coverage.pct===100?'complete':coverage.pct>=80?'partial':'critical'}`}><div className="point-band-sticky"><div className="point-band-meta"><strong className="point-band-title" title={point.name}>{point.name}</strong><span className="point-band-subtitle" title={subtitle}>{subtitle}</span></div><b className="point-band-coverage">Asignación {coverage.pct}%</b></div><div className="point-band-fill" aria-hidden="true"/></div>
           {posts.map(post=>{const postRows=p.rowsByPost.get(post.id)??[];return <div className="post-assignment spreadsheet-post" key={post.id}>
             <PostInfo post={post} metrics={p.postMetrics.get(post.id)??EMPTY_METRIC} onClick={p.onPostClick}/>
-            <div className="post-shift-rows spreadsheet-shift-rows">{postRows.map(row=><div className="shift-row spreadsheet-row" key={row.rowKey}>
+            <div className="post-shift-rows spreadsheet-shift-rows">{postRows.map((row,rowInPost)=><div className="shift-row spreadsheet-row" key={row.rowKey}>
               <ShiftRowLabel row={row} rowCount={new Set(postRows.map(item=>item.representative.shiftCode)).size}/>
               <Spacer width={leftSpacerWidth}/>
               {renderDays.map(d=>{
                 const s=p.shiftAt.get(`${row.rowKey}|${d}`);const past=d<today;const copyClass=p.copyClass(post.id,d);
-                if(!s)return <MatrixCell key={d} date={d} past={past} copyClass={copyClass} post={post} selected={false} bottomRight={false} editable={false} bulkOk={false} canEdit={p.canEdit} dragOver={false} fillDragging={false} fillTarget={false} actions={cellActions}/>;
+                const cy=cycleFrame(post,d,rowInPost,postRows.length);
+                if(!s)return <MatrixCell key={d} date={d} past={past} copyClass={copyClass} post={post} selected={false} bottomRight={false} editable={false} bulkOk={false} canEdit={p.canEdit} dragOver={false} fillDragging={false} fillTarget={false} actions={cellActions}
+                  cycleShadow={cy?.shadow} cycleTint={cy?.tint} cycleTitle={cy?.title}/>;
                 const selected=p.selectedShiftIds.has(s.id);const coord=p.coordByShift.get(s.id);const b=p.bounds;
                 const bottomRight=Boolean(selected&&b&&coord&&coord.rowIndex===b.maxRow&&coord.dayIndex===b.maxDay);
                 return <MatrixCell key={d} date={d} past={past} copyClass={copyClass} post={post} shift={s}
                   assignment={p.assignmentsByShift.get(s.id)} evaluation={p.evaluations?.get(s.id)}
                   selected={selected} bottomRight={bottomRight} editable={p.shiftEditable(s)} bulkOk={p.bulkEditable(s)} canEdit={p.canEdit}
-                  dragOver={p.dragOverId===s.id} fillDragging={p.fillDragging} fillTarget={p.fillTargetId===s.id} actions={cellActions}/>;
+                  dragOver={p.dragOverId===s.id} fillDragging={p.fillDragging} fillTarget={p.fillTargetId===s.id} actions={cellActions}
+                  cycleShadow={cy?.shadow} cycleTint={cy?.tint} cycleTitle={cy?.title}/>;
               })}
               <Spacer width={rightSpacerWidth}/>
             </div>)}</div>

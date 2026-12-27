@@ -10,10 +10,11 @@ import java.util.Set;
  * SITE: la foto del lugar contra las fotos estándar (patrulla, consigna, bitácora, puesto del relevo).
  * FACE: el rostro del agente contra su foto registrada en DHO.
  * CREDENTIAL: documento o credencial de una persona contra su modelo (campos DOCUMENTO de los protocolos de Bitácora).
+ * UNIFORM: uniforme y presentación del agente (VISINT Porte): fotos de frente y de perfil, sin referencias ni umbral.
  */
 public final class ValidationType {
-    public static final String SITE = "SITE", FACE = "FACE", CREDENTIAL = "CREDENTIAL";
-    public static final Set<String> ALL = Set.of(SITE, FACE, CREDENTIAL);
+    public static final String SITE = "SITE", FACE = "FACE", CREDENTIAL = "CREDENTIAL", UNIFORM = "UNIFORM";
+    public static final Set<String> ALL = Set.of(SITE, FACE, CREDENTIAL, UNIFORM);
 
     private ValidationType() {}
 
@@ -25,6 +26,6 @@ public final class ValidationType {
         return v;
     }
 
-    /** Valor del campo domain que espera VISINT: site, face o credential. */
+    /** Valor del campo domain que espera VISINT: site, face, credential o uniform. */
     public static String domain(String value) { return of(value).toLowerCase(Locale.ROOT); }
 }

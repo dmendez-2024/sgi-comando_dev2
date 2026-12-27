@@ -22,6 +22,7 @@ import static org.hamcrest.Matchers.*;
 
 @QuarkusTest
 class AssignmentPublicationTest {
+    @Inject com.cajamarca.sgi.comando.smc.SkillProfiles skillProfiles;
     @Inject TenantContext tenant; @Inject EntityManager em; @Inject ObjectMapper mapper;
     @Inject AssignmentPublicationService publications; @Inject PointResponsibilityService responsibilities;
     @Inject AssignmentOverlapGuard overlapGuard;
@@ -134,6 +135,34 @@ class AssignmentPublicationTest {
         assign(r,f,f.tomorrow,f.second.employeeId);
         assertFalse(publications.stale(f.plan,publications.openRevision(f.plan.id)),"Reasignar el turno confirma el cambio sobre lo vigente");
         r.publish(f.plan.id);em.flush();assertEquals(2,f.plan.publicationVersion);
+    }
+    /** Leer un Borrador cuesta lo mismo con pocos o con muchos cambios: el margen y los turnos no se consultan cambio por cambio. */
+    @Test @TestTransaction void aLargerDraftDoesNotAddQueries() {
+        Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);
+        CoordinationPost post=coordinationPost(f);List<ShiftOccurrenceEntity> shifts=new ArrayList<>();
+        for(int i=0;i<40;i++)shifts.add(extraShift(post,MONDAY.plusDays(1+i%6),i%20,"X"+i));
+        propose(f,shifts.subList(0,2));
+        long overlay=statements(()->publications.overlay(plan(f),publications.active(plan(f))));
+        long conflicts=statements(()->publications.conflicts(plan(f),publications.openRevision(f.plan.id),null));
+        propose(f,shifts.subList(2,40));
+        assertEquals(40,publications.entries(publications.openRevision(f.plan.id)).size());
+        assertEquals(overlay,statements(()->publications.overlay(plan(f),publications.active(plan(f)))),"Ver el Borrador");
+        assertEquals(conflicts,statements(()->publications.conflicts(plan(f),publications.openRevision(f.plan.id),null)),"Comprobar si quedó desactualizado");
+    }
+    private AssignmentPlanEntity plan(Fixture f){return AssignmentPlanEntity.findById(f.plan.id);}
+    private void propose(Fixture f,List<ShiftOccurrenceEntity> shifts){
+        for(ShiftOccurrenceEntity s:shifts)publications.save(plan(f),s,f.second.employeeId,null,null,List.of(),"editor","Cambio de planificación");
+        em.flush();
+    }
+    /** Consultas de una lectura desde una sesión vacía. El menor de tres intentos descarta las de tareas en segundo plano. */
+    private long statements(Runnable read){
+        var stats=em.getEntityManagerFactory().unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try{
+            long least=Long.MAX_VALUE;
+            for(int i=0;i<3;i++){em.flush();em.clear();stats.clear();read.run();least=Math.min(least,stats.getPrepareStatementCount());}
+            return least;
+        }finally{stats.setStatisticsEnabled(false);}
     }
     @Test @TestTransaction void companyScopeProtectsRevisionAndPublicationHistory() {
         Fixture f=fixture();AssignmentResource outsider=resource(f,"outsider",false);
@@ -301,6 +330,19 @@ class AssignmentPublicationTest {
         assertEquals(46,publications.history(f.plan.id).size());
         assertEquals(1,PublicationEntities.Publication.count("planId=?1 and active=true",f.plan.id));
     }
+    @Test @TestTransaction void versionedPublicationKeepsExactCompatibilityEvidence() throws Exception {
+        Fixture f=fixture();
+        f.activeTomorrow.compatibilityEvidenceJson="{\"source\":{\"system\":\"SMC\",\"eventId\":\"first-event\"},\"ph\":0.024,\"required\":4}";
+        em.flush();publications.capture(f.plan,"coord","Evaluación PH",null);em.flush();
+        int recorded=f.plan.publicationVersion;
+        String original=f.activeTomorrow.compatibilityEvidenceJson;
+        f.activeTomorrow.compatibilityEvidenceJson="{\"ph\":3.999,\"required\":3}";
+        em.flush();publications.capture(f.plan,"coord","Nueva evaluación PH",null);em.flush();
+        var snapshot=mapper.readTree(publications.historicalSnapshot(f.plan.id,recorded));
+        for(var a:snapshot.path("assignments"))if(a.path("assignmentId").asText().equals(f.activeTomorrow.id.toString()))
+            assertEquals(original,a.path("compatibilityEvidenceJson").asText());
+        assertTrue(publications.historicalSnapshot(f.plan.id,recorded).contains("first-event"));
+    }
     @Test @TestTransaction void oneChangeInABigWeekWeighsLittleAndKeepsTheNameOfItsTime() {
         Fixture f=fixture();CoordinationPost extra=coordinationPost(f);
         for(int i=0;i<400;i++)assignment(f.plan,extraShift(extra,MONDAY.plusDays(3+i%4),i%24,"X"+i),f.first);
@@ -381,7 +423,7 @@ class AssignmentPublicationTest {
         try(var response=r.assign(new AssignmentResource.AssignRequest(f.plan.id,s.id,employee,null,"Cambio de planificación"))){assertEquals(200,response.getStatus(),()->String.valueOf(response.getEntity()));}em.flush();
     }
     private AssignmentResource resource(Fixture f,String actor,boolean editable) {
-        AssignmentResource r=new AssignmentResource();r.em=em;r.tenant=tenant;r.mapper=mapper;r.publications=publications;r.pointResponsibilities=responsibilities;r.rolePolicy=new AssignmentRolePolicy();r.overlapGuard=overlapGuard;
+        AssignmentResource r=new AssignmentResource();r.skillProfiles=skillProfiles;r.em=em;r.tenant=tenant;r.mapper=mapper;r.publications=publications;r.pointResponsibilities=responsibilities;r.rolePolicy=new AssignmentRolePolicy();r.overlapGuard=overlapGuard;
         r.scope=new AssignmentScopeService(){@Override public Set<UUID> allowedCompanyIds(){return Set.of(f.company.id);}@Override public boolean canEditCompany(UUID id){return editable&&f.company.id.equals(id);}};
         r.identity=(SecurityIdentity)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{SecurityIdentity.class},(proxy,method,args)->{
             if(method.getName().equals("isAnonymous")||method.getName().equals("hasRole"))return false;if(method.getName().equals("getPrincipal"))return (Principal)()->actor;throw new UnsupportedOperationException(method.getName());});return r;

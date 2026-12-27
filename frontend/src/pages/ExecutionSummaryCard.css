@@ -1,0 +1,49 @@
+/* Cabecera del detalle de ejecución en Consignas (ExecutionSummaryCard.tsx), como en la diapositiva 47. */
+.cj-pilot .cj-exec-summary { display: flex; flex-direction: column; gap: var(--cj-space-5); min-width: 0; padding: var(--cj-space-5) var(--cj-space-6); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface-subtle); }
+.cj-pilot .cj-exec-summary :where(dl, dd) { margin: 0; }
+
+.cj-pilot .cj-exec-summary__header { display: flex; align-items: center; gap: var(--cj-space-4); }
+.cj-pilot .cj-exec-summary__icon { display: grid; place-items: center; width: var(--cj-space-10); height: var(--cj-space-10); border-radius: var(--cj-radius-md); background: var(--cj-info-soft); color: var(--cj-info-text); }
+.cj-pilot .cj-exec-summary__type { padding: var(--cj-space-1) var(--cj-space-4); border-radius: var(--cj-radius-pill); background: var(--cj-info-soft); color: var(--cj-info-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
+.cj-pilot .cj-exec-summary__status { margin-left: auto; }
+.cj-pilot .cj-exec-summary__title { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; }
+
+/*
+ * Una sola grilla de cuatro columnas (etiqueta · valor | etiqueta · valor): cada fila de la izquierda queda a la altura de
+ * su par de la derecha. El espacio entre filas va como relleno de las celdas para que la línea central no se corte.
+ */
+.cj-pilot .cj-exec-summary__grid { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
+.cj-pilot :is(.cj-exec-summary__pair, .cj-exec-summary__field) { display: contents; }
+.cj-pilot .cj-exec-summary__label { display: flex; align-items: flex-start; gap: var(--cj-space-3); padding: 0 var(--cj-space-5) var(--cj-space-4) 0; color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-exec-summary__label svg { flex: none; }
+.cj-pilot .cj-exec-summary__label--right { padding-left: var(--cj-space-5); border-left: var(--cj-border-width) solid var(--cj-border-subtle); }
+/* Con el valor en etiqueta de color, la etiqueta baja lo mismo que el relleno de la etiqueta para quedar en la misma línea. */
+.cj-pilot .cj-exec-summary__label--chip { padding-top: var(--cj-space-1); }
+.cj-pilot .cj-exec-summary__value { padding-bottom: var(--cj-space-4); color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; }
+/* Una etiqueta de color larga («Componentes de seguridad») baja a dos líneas en vez de salirse de la tarjeta. */
+.cj-pilot .cj-exec-summary__value > * { max-width: 100%; border-radius: var(--cj-radius-lg); text-align: left; white-space: normal; }
+.cj-pilot .cj-exec-summary__value--left { padding-right: var(--cj-space-5); }
+.cj-pilot .cj-exec-summary__pair:last-child :is(.cj-exec-summary__label, .cj-exec-summary__value) { padding-bottom: 0; }
+/* En el teléfono, un dato por fila: con dos columnas las palabras se partían. */
+@media (max-width: 560px) {
+  .cj-pilot .cj-exec-summary__grid { grid-template-columns: max-content minmax(0, 1fr); }
+  .cj-pilot .cj-exec-summary__label--right { padding-left: 0; border-left: 0; }
+  .cj-pilot .cj-exec-summary__pair:not(:last-child) .cj-exec-summary__value--left { padding-right: 0; }
+  .cj-pilot .cj-exec-summary__pair:last-child .cj-exec-summary__field:first-child:not(:last-child) > * { padding-bottom: var(--cj-space-4); }
+  .cj-pilot .cj-exec-summary__field[aria-hidden="true"] { display: none; }
+}
+
+/* Datos largos (cumplimiento VISINT, observación, instrucción): tras una línea punteada, etiqueta encima y valor debajo,
+   alineado al texto de la etiqueta (después del ícono). */
+.cj-pilot .cj-exec-summary__wide { display: flex; flex-direction: column; gap: var(--cj-space-4); padding-top: var(--cj-space-5); border-top: var(--cj-border-width) dashed var(--cj-border); }
+.cj-pilot .cj-exec-summary__wide-row { display: flex; flex-direction: column; align-items: flex-start; gap: var(--cj-space-2); min-width: 0; }
+.cj-pilot .cj-exec-summary__wide-row dt { display: flex; align-items: center; gap: var(--cj-space-3); color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-exec-summary__wide-row dt svg { flex: none; }
+.cj-pilot .cj-exec-summary__wide-row dd { max-width: 100%; padding-left: calc(var(--cj-icon-sm) + var(--cj-space-3)); color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; }
+
+.cj-pilot .cj-exec-summary__chip { display: inline-block; padding: var(--cj-space-1) var(--cj-space-4); border-radius: var(--cj-radius-md); font-weight: var(--cj-fw-semibold); }
+.cj-pilot .cj-exec-summary__chip--info { background: var(--cj-info-soft); color: var(--cj-info-text); }
+.cj-pilot .cj-exec-summary__chip--success { background: var(--cj-success-soft); color: var(--cj-success-text); }
+.cj-pilot .cj-exec-summary__chip--warning { background: var(--cj-warning-soft); color: var(--cj-warning-text); }
+.cj-pilot .cj-exec-summary__chip--danger { background: var(--cj-danger-soft); color: var(--cj-danger-text); }
+.cj-pilot .cj-exec-summary__chip--neutral { background: var(--cj-neutral-soft); color: var(--cj-neutral-text); }

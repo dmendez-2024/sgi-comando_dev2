@@ -36,24 +36,25 @@ public class CriticalIncidentHistory {
               where instance_country_id=:t and recorded_at<:from and occurred_at<:from
             ), cohort as (
               select source_type,source_id from at_start
-              where n=1 and is_open and kind in ('INCIDENT','PANIC')
+              where n=1 and is_open and kind in ('INCIDENT','PANIC') and (kind='PANIC' or severity in ('CRITICAL','HIGH'))
                 and company_id in (:companies)
                 and (source_type<>'NOTIFICATION' or not exists (
                     select 1 from incident_notification linked
                     where linked.id=source_id and linked.instance_country_id=:t
                       and (linked.operational_report_id is not null
                            or linked.payload_json::jsonb->>'operationalReportId' is not null)))
-              """+(client==null?"":" and client_id=:client")+"""
+              """+(client==null?"":" and client_id=:client\n")+"""
               union
               select source_type,source_id from at_cutoff
-              where n=1 and kind in ('INCIDENT','PANIC') and occurred_at>=:from and occurred_at<:to
+              where n=1 and kind in ('INCIDENT','PANIC') and (kind='PANIC' or severity in ('CRITICAL','HIGH'))
+                and occurred_at>=:from and occurred_at<:to
                 and company_id in (:companies)
                 and (source_type<>'NOTIFICATION' or not exists (
                     select 1 from incident_notification linked
                     where linked.id=source_id and linked.instance_country_id=:t
                       and (linked.operational_report_id is not null
                            or linked.payload_json::jsonb->>'operationalReportId' is not null)))
-              """+(client==null?"":" and client_id=:client")+"""
+              """+(client==null?"":" and client_id=:client\n")+"""
             ), cases_at_cutoff as (
               select h.* from at_cutoff h join cohort c using(source_type,source_id)
               where h.n=1 and h.company_id in (:companies)

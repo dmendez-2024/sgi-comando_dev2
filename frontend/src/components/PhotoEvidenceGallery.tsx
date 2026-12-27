@@ -1,171 +1,173 @@
-import {useEffect, useState, type ReactNode} from 'react';
+import {useEffect, useState} from 'react';
+import {AlertTriangle, Camera, CheckCircle2, CircleDashed, MessageSquareWarning, Package, SearchX, XCircle, type LucideIcon} from 'lucide-react';
 import {api, ApiError} from '../api';
-import {AlertTriangle, Camera, CheckCircle2, ImageOff, SearchX, XCircle} from 'lucide-react';
-import {ImageCarousel} from './ImageCarousel';
+import {RecordCard} from '../ui/RecordCard';
+import {PhotoRows, usePhotos, VisintChips, type PhotoRow, type PhotoRowGroup, type RowPhoto, type WantedPhoto} from './EvidencePhotos';
 
-type Photo={id:string;url:string|null;purpose?:string;label?:string;source?:string;mime?:string;loading:boolean;missing?:boolean};
-type PhotoRef={id:string;source:string;purpose?:string;label?:string};
+type Photo={id:string;source:string;stored?:boolean;purpose?:string;label?:string;section?:string;visintStatus?:string;matchScore?:number;matchThreshold?:number;monitorDecision?:string;referenceIds?:string[]};
+type Reference={id:string;label:string};
+type Listing={event:string;photos:Photo[];references:Reference[];error:string;referenceError:string};
 
-const reliefLabel=(purpose:string|undefined,index:number)=>({
-  entrant_face:'Rostro del agente entrante',entrant_full:'Cuerpo completo del agente entrante',
+const reliefLabel=(purpose:string|undefined)=>({
+  entrant_face:'Rostro del agente entrante',entrant_full:'Cuerpo completo del agente entrante',entrant_side:'Perfil del agente entrante',
   outgoing_face:'Rostro del agente saliente',outgoing_full:'Cuerpo completo del agente saliente',
   station_0:'Vista general del puesto',station_1:'Área de trabajo o garita',station_2:'Acceso principal',
   inventory:'Activo de inventario con novedad'
-}[purpose??'']??`Foto ${index+1}`);
+} as Record<string,string>)[purpose??''];
 
-/** Lista las fotos y descarga cada una por separado: se pinta al llegar y una descarga lenta no bloquea a las demás. */
-function useProgressiveImages(eventId:string|undefined,list:(id:string)=>Promise<PhotoRef[]>,image:(id:string,photoId:string)=>Promise<Blob>,ignore404:boolean,key:unknown){
-  const [photos,setPhotos]=useState<Photo[]>([]);
-  const [loading,setLoading]=useState(false);
-  const [error,setError]=useState('');
+/** Parte del incidente en la que se adjuntó la foto. */
+const incidentLabel=(section:string|undefined)=>({description:'Descripción del incidente',resolution:'Resolución del incidente',
+  sanction:'Evidencia de la sanción'} as Record<string,string>)[section??''];
 
+const evidenceKey=(id:string)=>`evidence:${id}`,referenceKey=(id:string)=>`reference:${id}`;
+// MISSING: el registro declara la foto pero el archivo no llegó a Comando o, con `stored`, llegó y no quedó unido a su hito;
+// NOT_CAPTURED: el formulario la exige y no se tomó. Todas muestran su lugar sin intentar descargarla.
+const absent=(photo:Photo)=>photo.source==='MISSING'||photo.source==='NOT_CAPTURED';
+const absentText=(photo:Photo)=>photo.source==='NOT_CAPTURED'?'Sin foto':photo.stored?'Recibida, sin unir al hito':'No llegó a Comando';
+
+/**
+ * Consulta qué fotos tiene el registro y, si se pide, sus fotos de referencia. null mientras llegan. `revision`: al cambiar se vuelve
+ * a consultar (llegó otra foto con el detalle abierto); mientras tanto se siguen viendo las que ya estaban.
+ */
+function useListing(eventId:string|undefined,incident:boolean,withReferences:boolean,declaredCount:number,revision:string):Listing|null{
+  const [listing,setListing]=useState<Listing|null>(null);
   useEffect(()=>{
-    let active=true;
-    const urls:string[]=[];
-    setPhotos([]);
-    setError('');
-    setLoading(false);
     if(!eventId)return;
-    setLoading(true);
-    void list(eventId).then(refs=>{
-      if(!active)return;
-      // MISSING: el registro declara la foto pero el archivo no llegó a Comando; se muestra su lugar sin intentar descargarla.
-      setPhotos(refs.map(ref=>({id:ref.id,url:null,purpose:ref.purpose,label:ref.label,source:ref.source,loading:ref.source!=='MISSING',missing:ref.source==='MISSING'})));
-      setLoading(false);
-      refs.filter(ref=>ref.source!=='MISSING').forEach(ref=>{
-        const settle=(url:string|null,mime?:string)=>{if(active)setPhotos(current=>current.map(photo=>photo.id===ref.id?{...photo,url,mime,loading:false}:photo))};
-        void image(eventId,ref.id)
-          .then(blob=>{const url=URL.createObjectURL(blob);if(active){urls.push(url);settle(url,blob.type)}else URL.revokeObjectURL(url)})
-          .catch(()=>settle(null));
-      });
-    }).catch(reason=>{
-      if(active && !(ignore404 && reason instanceof ApiError && reason.status===404))setError('No se pudieron consultar las fotografías.');
-      if(active)setLoading(false);
+    let active=true;
+    const failure=(result:PromiseSettledResult<unknown>,message:string,ignore404:boolean)=>
+      result.status==='rejected'&&!(ignore404&&result.reason instanceof ApiError&&result.reason.status===404)?message:'';
+    void Promise.allSettled([incident?api.incidentEvidences(eventId):api.operationalEventEvidences(eventId),
+      withReferences?api.operationalEventReferences(eventId):Promise.resolve([])]).then(([photos,references])=>{
+      if(active)setListing({event:eventId,photos:photos.status==='fulfilled'?photos.value:[],references:references.status==='fulfilled'?references.value:[],
+        error:failure(photos,'No se pudieron consultar las fotografías.',!incident),referenceError:failure(references,'No se pudieron consultar las fotos de referencia.',true)});
     });
-    return()=>{active=false;urls.forEach(url=>URL.revokeObjectURL(url))};
-  // list/image son funciones estables de api; eventId y key deciden cuándo recargar.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[eventId,key]);
-
-  const pending=photos.some(photo=>photo.loading);
-  const available=photos.filter(photo=>photo.url).length;
-  const missing=photos.filter(photo=>photo.missing).length;
-  return {photos,loading,error,pending,available,missing};
+    return()=>{active=false};
+  },[eventId,incident,withReferences,declaredCount,revision]);
+  return listing&&listing.event===eventId?listing:null;
 }
 
-/** Miniaturas del registro; al hacer clic se abre el visor en la misma página, sin navegar a la URL de la imagen. */
-function PhotoGrid({photos,label,title}:{photos:Photo[];label:(photo:Photo,index:number)=>string;title:string}){
-  const [open,setOpen]=useState<number|null>(null);
-  const shown=photos.filter(photo=>photo.loading||photo.url||photo.missing);
-  // El visor recorre solo las fotos ya descargadas; las que aún cargan se suman cuando llegan.
-  const viewable=photos.filter((photo):photo is Photo&{url:string}=>Boolean(photo.url))
-    .map(photo=>({id:photo.id,src:photo.url,mime:photo.mime,label:label(photo,photos.indexOf(photo)),fit:photo.source==='ATS_PLAN'?'contain' as const:'cover' as const}));
-  if(!shown.length)return null;
-  return <>
-    <div className="nov-photo-grid">{shown.map(photo=>{const text=label(photo,photos.indexOf(photo));const plan=photo.source==='ATS_PLAN';return photo.url
-      ?<button type="button" className={`nov-evidence-photo${plan?' plan':''}`} key={photo.id} aria-label={`Ver ${text}`} aria-haspopup="dialog"
-          onClick={()=>setOpen(viewable.findIndex(image=>image.id===photo.id))}><img src={photo.url} alt={text}/><span>{text}</span></button>
-      :photo.missing
-        ?<div className="nov-evidence-photo missing" key={photo.id}><i aria-hidden="true"><ImageOff size={22}/><small>No llegó a Comando</small></i><span>{text}</span></div>
-        :<div className="nov-evidence-photo pending" key={photo.id}><i aria-hidden="true"/><span>{text}</span></div>})}</div>
-    {open!==null&&viewable.length>0&&<ImageCarousel images={viewable} index={Math.min(open,viewable.length-1)} onIndexChange={setOpen} onClose={()=>setOpen(null)} title={title}/>}
-  </>;
-}
+/** Grupos «Ingreso» y «Salida» cuando todas las fotos vienen rotuladas así (Bitácora); si no, un solo grupo sin nombre. */
+const LOGBOOK_GROUPS=[{title:'Ingreso',prefix:'Ingreso · '},{title:'Salida',prefix:'Salida · '}];
 
-/** Galería de archivos realmente almacenados; un contador declarado no crea fotos ficticias. */
-export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,hideInventory=false,patrolLabels=[]}:{eventId?:string;declaredCount?:number;incident?:boolean;hideInventory?:boolean;patrolLabels?:string[]}){
-  // hideInventory: las fotos de los materiales se muestran en su tarjeta (ReliefInventoryCards), no en la galería.
-  const list=incident?api.incidentEvidences:hideInventory
-    ?(id:string)=>api.operationalEventEvidences(id).then(refs=>refs.filter(ref=>ref.source!=='INVENTORY'&&ref.purpose!=='inventory'))
-    :api.operationalEventEvidences;
-  const {photos,loading,error,pending,available,missing}=useProgressiveImages(eventId,list,
-    incident?api.incidentEvidenceImage:api.operationalEventEvidenceImage,
-    !incident,`${incident}:${declaredCount}:${hideInventory}`);
-  // Las fotos MISSING ya se ven como tarjeta con su nombre; el aviso solo cuenta las que no se pueden ubicar.
+/**
+ * Fotos del registro en una sola tarjeta, con el diseño del «Registro de ejecución» de las patrullas: una fila por foto, con su
+ * resultado de VISINT y, si el registro tiene fotos de referencia (`withReferences`), la que le corresponde al lado. Solo hay
+ * archivos realmente almacenados; un contador declarado no crea fotos ficticias.
+ */
+export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,withReferences=false,hideInventory=false,patrolLabels=[],excludeIds=[],excludeReferenceIds=[],title='Evidencia fotográfica',embedded=false}:{
+  eventId?:string;declaredCount?:number;incident?:boolean;withReferences?:boolean;
+  /** Las fotos de los materiales se muestran en su tarjeta (ReliefInventoryCards), no aquí. */
+  hideInventory?:boolean;
+  patrolLabels?:string[];
+  /** Fotos y referencias que el detalle ya muestra en otra sección (las de cada hito en el registro de la patrulla). */
+  excludeIds?:string[];excludeReferenceIds?:string[];
+  title?:string;
+  /** Sin tarjeta propia: va dentro de otra sección que ya tiene su título. */
+  embedded?:boolean;
+}){
+  const listing=useListing(eventId,incident,withReferences,declaredCount,excludeIds.join(','));
+  const loading=!!eventId&&!listing,error=listing?.error??'';
+  const photos=(listing?.photos??[]).filter(photo=>!excludeIds.includes(photo.id)&&(!hideInventory||(photo.source!=='INVENTORY'&&photo.purpose!=='inventory')));
+  const names=new Map((listing?.references??[]).map(reference=>[reference.id,reference.label]));
+  const paired=(photo:Photo)=>withReferences?photo.referenceIds??[]:[];
+  const used=new Set(photos.flatMap(paired));
+  // Referencias sin una foto que les corresponda: se muestran aparte.
+  const others=(listing?.references??[]).filter(reference=>!used.has(reference.id)&&!excludeReferenceIds.includes(reference.id));
+  const references=[...new Set([...photos.flatMap(paired),...others.map(reference=>reference.id)])];
+  const files=usePhotos(!eventId?[]:[
+    ...photos.filter(photo=>!absent(photo)).map((photo):WantedPhoto=>({key:evidenceKey(photo.id),source:eventId,
+      load:()=>incident?api.incidentEvidenceImage(eventId,photo.id):api.operationalEventEvidenceImage(eventId,photo.id)})),
+    ...references.map((id):WantedPhoto=>({key:referenceKey(id),source:eventId,load:()=>api.operationalEventReferenceImage(eventId,id)})),
+  ]);
+  // Si todas las fotos ya se ven en otra sección, la tarjeta sobra.
+  if(excludeIds.length>0&&!loading&&!error&&!listing?.referenceError&&!photos.length&&!others.length)return null;
+
+  const pending=photos.some(photo=>files[evidenceKey(photo.id)]?.loading);
+  const stored=(list:Photo[])=>list.filter(photo=>files[evidenceKey(photo.id)]?.url).length;
+  const tally=(list:Photo[])=>list.some(photo=>absent(photo)||files[evidenceKey(photo.id)]?.loading)?`${stored(list)}/${list.length}`:String(stored(list));
+  const available=stored(photos),missing=photos.filter(absent).length;
+  // Las fotos MISSING ya se ven en su fila con su nombre; el aviso solo cuenta las que no se pueden ubicar.
   const unavailable=Math.max(0,declaredCount-available,photos.length-available)-missing;
-  return <section className="nov-photo-block" aria-label="Evidencia fotográfica" aria-busy={loading||pending}>
-    <div className="nov-section-title"><strong>Evidencia fotográfica ({pending||missing?`${available}/${photos.length}`:available})</strong></div>
-    <PhotoGrid photos={photos} label={(photo,index)=>photo.label||(
-      patrolLabels.length
-        ? `Hito ${index+1}${patrolLabels[index]?.trim()?` · ${patrolLabels[index].trim()}`:''}`
-        : reliefLabel(photo.purpose,index)
-    )} title="Evidencia fotográfica"/>
-    {loading&&<p className="nov-evidence-message">Cargando fotografías…</p>}
-    {!loading&&error&&<p className="nov-evidence-message">{error}</p>}
-    {!loading&&!pending&&!error&&available>0&&unavailable>0&&<p className="nov-evidence-message">{unavailable} {unavailable===1?'fotografía declarada no tiene archivo disponible':'fotografías declaradas no tienen archivos disponibles'}.</p>}
-    {!loading&&!pending&&!error&&available===0&&missing===0&&<p className="nov-evidence-message">{photos.length>0?'No se pudieron cargar las fotografías. Cierre y vuelva a abrir el detalle para reintentar.':unavailable>0?`Hay imágenes declaradas sin archivo disponible.${incident?' Vuelva a adjuntarlas desde Editar incidente.':''}`:'No contiene Imagen de Evidencia.'}</p>}
-  </section>;
+
+  const incidentName=(photo:Photo)=>{const label=incidentLabel(photo.section),same=photos.filter(other=>other.section===photo.section);
+    return label&&same.length>1?`${label} · ${same.indexOf(photo)+1}`:label};
+  const name=(photo:Photo)=>photo.label||(patrolLabels.length
+    ?(index=>`Hito ${index+1}${patrolLabels[index]?.trim()?` · ${patrolLabels[index].trim()}`:''}`)(photos.indexOf(photo))
+    :incidentName(photo)||reliefLabel(photo.purpose)||(photos.length===1?'Fotografía':`Foto ${photos.indexOf(photo)+1}`));
+  const row=(photo:Photo,prefix=''):PhotoRow=>{
+    const full=name(photo),rowTitle=full.slice(prefix.length)||full;
+    const own=paired(photo),label=(names.get(own[0]??'')??'').replace(/ · \d+$/,'');
+    const evidence:RowPhoto=absent(photo)?{missing:absentText(photo),warning:true,label:full}
+      :{key:evidenceKey(photo.id),label:`${full}${own.length?' · evidencia':''}`};
+    return {key:photo.id,title:rowTitle,evidence,
+      references:own.map((id,index)=>({key:referenceKey(id),label:`${full} · referencia${own.length>1?` ${index+1} de ${own.length}`:''}`})),
+      detail:<>
+        {label&&!rowTitle.startsWith(label)&&<span className="cj-patrol-log__detail">{/^referencia/i.test(label)?label:`Referencia: ${label}`}</span>}
+        {photo.visintStatus&&<VisintChips status={photo.visintStatus} score={photo.matchScore} threshold={photo.matchThreshold} decision={photo.monitorDecision}/>}
+      </>};
+  };
+  const byMovement=photos.length>0&&photos.every(photo=>LOGBOOK_GROUPS.some(group=>photo.label?.startsWith(group.prefix)));
+  const groups:PhotoRowGroup[]=byMovement
+    ?LOGBOOK_GROUPS.map(group=>{const own=photos.filter(photo=>photo.label!.startsWith(group.prefix));
+      return {key:group.title,title:group.title,count:tally(own),rows:own.map(photo=>row(photo,group.prefix))}})
+    :[{key:'photos',rows:photos.map(photo=>row(photo))}];
+  const otherLabel=(reference:Reference,index:number)=>reference.label||`Referencia ${index+1}`;
+  if(others.length&&photos.length)groups.push({key:'others',title:used.size?'Otras fotos de referencia':'Fotos de referencia',
+    rows:others.map((reference,index)=>({key:reference.id,title:otherLabel(reference,index),references:[{key:referenceKey(reference.id),label:otherLabel(reference,index)}]}))});
+
+  const message=loading?'Cargando fotografías…':error?error
+    :pending?'':available>0
+      ?unavailable>0?`${unavailable} ${unavailable===1?'fotografía declarada no tiene archivo disponible':'fotografías declaradas no tienen archivos disponibles'}.`:''
+      :missing>0?'':photos.length>0?'No se pudieron cargar las fotografías. Cierre y vuelva a abrir el detalle para reintentar.'
+      :unavailable>0?`Hay imágenes declaradas sin archivo disponible.${incident?' Vuelva a adjuntarlas desde Editar incidente.':''}`
+      // En una patrulla las fotos ya se vieron en su registro: aquí solo quedan referencias.
+      :excludeIds.length?'':'No contiene Imagen de Evidencia.';
+  const onlyReferences=!loading&&!photos.length&&others.length>0;
+  const lost=references.some(id=>files[referenceKey(id)]?.loading)?0:references.filter(id=>!files[referenceKey(id)]?.url).length;
+  const content=<>
+    {/* Una foto que VISINT revisó sin referencia (el porte, o un puesto sin foto estándar) muestra su cuadro «Referencia no disponible». */}
+    {photos.length>0&&<PhotoRows viewer={title} photos={files} groups={groups} withReference={references.length>0||withReferences&&photos.some(photo=>!!photo.visintStatus)}/>}
+    {message&&<p className="cj-record-card-note" role={loading?'status':undefined}>{message}</p>}
+    {onlyReferences&&<PhotoRows viewer="Fotos de referencia" photos={files} evidence="Referencia" groups={[{key:'others',
+      rows:others.map((reference,index)=>({key:reference.id,title:otherLabel(reference,index),evidence:{key:referenceKey(reference.id),label:otherLabel(reference,index)}}))}]}/>}
+    {listing?.referenceError&&<p className="cj-record-card-note">{listing.referenceError}</p>}
+    {lost>0&&<p className="cj-record-card-note">{lost===1?'Una foto de referencia no se pudo cargar.':`${lost} fotos de referencia no se pudieron cargar.`}</p>}
+  </>;
+  if(embedded)return <div role="group" aria-label={title} aria-busy={loading||pending}>{content}</div>;
+  const total=tally(photos);
+  return onlyReferences&&!error&&excludeIds.length
+    ?<RecordCard icon={Camera} title="Fotos de referencia" count={`${others.length} ${others.length===1?'foto':'fotos'}`}>{content}</RecordCard>
+    :<RecordCard icon={Camera} title={title} count={loading?undefined:`${total} ${total==='1'?'foto':'fotos'}`} busy={loading||pending}>{content}</RecordCard>;
 }
 
 export type ReliefInventoryItem={assetId:string;code?:string;description?:string;condition?:string;previousCondition?:string;observation?:string;evidenceIds?:string[]};
 
 // Mismos estados y textos que la tarjeta de Relevo completado en SGI Operador.
-const CONDITIONS:Record<string,{label:string;tone:string;icon:ReactNode}>={
-  GOOD:{label:'Bueno',tone:'good',icon:<CheckCircle2 size={13}/>},
-  WITH_ISSUE:{label:'Con novedad',tone:'issue',icon:<AlertTriangle size={13}/>},
-  DAMAGED:{label:'Dañado',tone:'bad',icon:<XCircle size={13}/>},
-  MISSING:{label:'No encontrado',tone:'bad',icon:<SearchX size={13}/>}
+const CONDITIONS:Record<string,{label:string;tone:string;icon:LucideIcon}>={
+  GOOD:{label:'Bueno',tone:'success',icon:CheckCircle2},
+  WITH_ISSUE:{label:'Con novedad',tone:'warning',icon:AlertTriangle},
+  DAMAGED:{label:'Dañado',tone:'danger',icon:XCircle},
+  MISSING:{label:'No encontrado',tone:'danger',icon:SearchX}
 };
+const NO_CONDITION={label:'Sin estado',tone:'neutral',icon:CircleDashed};
 
 /** Materiales informados en el relevo: foto, descripción, código, estado y observación de cada uno. */
 export function ReliefInventoryCards({eventId,items}:{eventId?:string;items?:ReliefInventoryItem[]}){
   const assets=(items??[]).filter(item=>item.assetId);
-  const [photos,setPhotos]=useState<Record<string,{url:string|null;mime?:string;loading:boolean}>>({});
-  const [open,setOpen]=useState<number|null>(null);
-  const evidenceKey=assets.map(item=>item.evidenceIds?.[0]??'').join(',');
-
-  useEffect(()=>{
-    let active=true;
-    const urls:string[]=[];
-    setOpen(null);
-    // Como en Operador, cada material muestra su primera foto.
-    const pending=eventId?assets.filter(item=>item.evidenceIds?.[0]):[];
-    setPhotos(Object.fromEntries(pending.map(item=>[item.assetId,{url:null,loading:true}])));
-    pending.forEach(item=>{
-      const settle=(url:string|null,mime?:string)=>{if(active)setPhotos(current=>({...current,[item.assetId]:{url,mime,loading:false}}))};
-      void api.operationalEventEvidenceImage(eventId!,item.evidenceIds![0])
-        .then(blob=>{const url=URL.createObjectURL(blob);if(active){urls.push(url);settle(url,blob.type)}else URL.revokeObjectURL(url)})
-        .catch(()=>settle(null));
-    });
-    return()=>{active=false;urls.forEach(url=>URL.revokeObjectURL(url))};
-  // assets cambia de referencia en cada render; eventId y las fotos de cada material deciden cuándo recargar.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[eventId,evidenceKey]);
-
+  // Como en Operador, cada material muestra su primera foto.
+  const files=usePhotos(!eventId?[]:assets.flatMap((item):WantedPhoto[]=>{const id=item.evidenceIds?.[0];
+    return id?[{key:evidenceKey(id),source:eventId,load:()=>api.operationalEventEvidenceImage(eventId,id)}]:[]}));
   if(!assets.length)return null;
-  const title=(item:ReliefInventoryItem)=>item.description?.trim()||item.code?.trim()||'Activo';
-  const viewable=assets.flatMap(item=>{const photo=photos[item.assetId];return photo?.url?[{id:item.assetId,src:photo.url,mime:photo.mime,label:title(item),fit:'cover' as const}]:[]});
-  return <section className="rel-materials" aria-labelledby="rel-materials-title">
-    <div className="rel-materials-head"><h4 id="rel-materials-title">Materiales</h4><span>{assets.length} {assets.length===1?'material':'materiales'}</span></div>
-    <div className="rel-materials-grid">{assets.map(item=>{
-      const name=title(item);
-      const photo=photos[item.assetId];
-      const condition=CONDITIONS[item.condition??''];
-      return <article className="rel-material-card" key={item.assetId}>
-        {photo?.url
-          ?<button type="button" className="rel-material-image" aria-label={`Ver imagen de ${name}`} aria-haspopup="dialog"
-              onClick={()=>setOpen(viewable.findIndex(image=>image.id===item.assetId))}><img src={photo.url} alt={`Imagen de ${name}`}/></button>
-          :<div className={`rel-material-image${photo?.loading?' pending':' empty'}`} role="img" aria-label={photo?.loading?`Cargando imagen de ${name}`:`Sin imagen de ${name}`}>
-            {!photo?.loading&&<><Camera size={24}/><small>Sin imagen</small></>}</div>}
-        <div className="rel-material-body">
-          <div className="rel-material-title"><strong>{name}</strong>{item.code?.trim()&&item.code.trim()!==name&&<code>{item.code.trim()}</code>}</div>
-          <span className={`rel-material-status ${condition?.tone??'none'}`}>{condition?.icon}{condition?.label??'Sin estado'}</span>
-          <div className="rel-material-observation"><b>Observación</b><p>{item.observation?.trim()||'Sin observación'}</p></div>
-        </div>
-      </article>})}</div>
-    {open!==null&&viewable.length>0&&<ImageCarousel images={viewable} index={Math.min(open,viewable.length-1)} onIndexChange={setOpen} onClose={()=>setOpen(null)} title="Materiales del relevo"/>}
-  </section>;
-}
-
-/** Fotos guía que recibe el agente (estándar del puesto, hitos, campos o consigna y plano ATS); se oculta si el registro no tiene. */
-export function ReferenceImageGallery({eventId}:{eventId?:string}){
-  const {photos,loading,error,pending,available}=useProgressiveImages(eventId,api.operationalEventReferences,api.operationalEventReferenceImage,true,'references');
-  if(!loading&&!error&&photos.length===0)return null;
-  return <section className="nov-photo-block" aria-label="Fotos de referencia" aria-busy={loading||pending}>
-    <div className="nov-section-title"><strong>Fotos de referencia ({pending?`${available}/${photos.length}`:available})</strong></div>
-    <PhotoGrid photos={photos} label={(photo,index)=>photo.label||`Referencia ${index+1}`} title="Fotos de referencia"/>
-    {loading&&<p className="nov-evidence-message">Cargando fotos de referencia…</p>}
-    {!loading&&error&&<p className="nov-evidence-message">No se pudieron consultar las fotos de referencia.</p>}
-    {!loading&&!pending&&!error&&available<photos.length&&<p className="nov-evidence-message">{photos.length-available===1?'Una foto de referencia no se pudo cargar.':`${photos.length-available} fotos de referencia no se pudieron cargar.`}</p>}
-  </section>;
+  return <RecordCard icon={Package} title="Materiales" count={`${assets.length} ${assets.length===1?'material':'materiales'}`}>
+    <PhotoRows subject="Material" viewer="Materiales del relevo" photos={files} groups={[{key:'assets',rows:assets.map(item=>{
+      const code=item.code?.trim()??'',name=item.description?.trim()||code||'Activo',observation=item.observation?.trim(),photo=item.evidenceIds?.[0];
+      const {label,tone,icon:Icon}=CONDITIONS[item.condition??'']??NO_CONDITION;
+      return {key:item.assetId,title:name,evidence:eventId&&photo?{key:evidenceKey(photo),label:name}:{missing:'Sin imagen',label:name},detail:<>
+        {code&&code!==name&&<span className="cj-patrol-log__detail">{code}</span>}
+        <span className={`cj-patrol-log__visint cj-patrol-log__visint--${tone}`}><Icon size={14} aria-hidden="true"/>{label}</span>
+        {observation?<p className="cj-patrol-log__observation"><MessageSquareWarning size={15} aria-hidden="true"/><span>“{observation}”</span></p>
+          :<span className="cj-patrol-log__muted">Sin observación</span>}
+      </>};
+    })}]}/>
+  </RecordCard>;
 }

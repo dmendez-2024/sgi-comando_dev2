@@ -70,6 +70,25 @@ public class VisualReviewService {
         return r;
     }
 
+    /** Porte: sin fotos estándar ni umbral (las referencias y los límites los tiene VISINT). */
+    public VisualReview enqueueUniform(TaskExecution x, UUID employeeId) {
+        VisualReview r = new VisualReview();
+        r.id = UUID.randomUUID();
+        r.instanceCountryId = x.instanceCountryId;
+        r.taskExecutionId = x.id;
+        r.validationType = ValidationType.UNIFORM;
+        r.standardTargetType = EMPLOYEE_REFERENCE;
+        r.standardTargetId = employeeId;
+        r.standardImageVersion = 1;
+        r.simulated = visint.simulated();
+        r.correlationId = x.correlationId;
+        r.createdAt = Instant.now();
+        r.status = "QUEUED_FOR_VISINT";
+        r.nextAttemptAt = Instant.now();
+        r.persist();
+        return r;
+    }
+
     /** Umbral configurado junto a las fotos estándar de la tarea; si no tiene, el predeterminado de SGI. */
     Double thresholdOf(UUID tenant, String targetType, UUID targetId) {
         Double t = switch (targetType) {

@@ -1,6 +1,9 @@
 package com.cajamarca.sgi.comando.assignments;
 
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.smc.SkillProfiles;
+import com.cajamarca.sgi.comando.smc.SkillProfiles.EmployeeSkills;
+import com.cajamarca.sgi.comando.smc.SkillProfiles.Requirements;
 import com.cajamarca.sgi.comando.companies.Company;
 import com.cajamarca.sgi.comando.coordination.CoordinationPost;
 import com.cajamarca.sgi.comando.coordination.SupervisionRoute;
@@ -56,6 +59,7 @@ public class AssignmentResource {
     @Inject OperationalScopeService operationalScope;
     @Inject IncidentCoverageRolePolicy coverageRolePolicy;
     @Inject EntityManager em;
+    @Inject SkillProfiles skillProfiles;
     @Inject AssignmentOverlapGuard overlapGuard;
 
     public record EnsurePlanRequest(UUID companyId, LocalDate weekStart) {}
@@ -71,7 +75,8 @@ public class AssignmentResource {
     public record PointDto(UUID id, String code, String name, UUID clientId, String clientName, String city) {}
     public record PostDto(UUID id, UUID pointId, String code, String name, String format, BigDecimal fhe, String tier,
                           String rotationCode, Integer cycleLengthDays, String cycleSourceVersion,
-                          String targetType, String coordinationType, String requiredRoleCode, String routeName) {}
+                          String targetType, String coordinationType, String requiredRoleCode, String routeName,
+                          LocalDate cycleAnchorDate) {}
     public record ShiftDto(UUID id, UUID postId, UUID templateId, LocalDate localDate, String shiftCode, String shiftName, Instant startsAt, Instant endsAt, String commercialVersion) {}
     public record AssignmentDto(UUID id, UUID shiftOccurrenceId, UUID originalEmployeeId, UUID effectiveEmployeeId, String employeeName, String identificationNumber, String status,
                                 BigDecimal ic, BigDecimal idScore, List<String> warnings, String assignedBy, Instant assignedAt,
@@ -87,8 +92,10 @@ public class AssignmentResource {
     public record PersonnelPage(List<PersonnelDto> items, long total, int page, int size) {}
     public record PersonnelRoleDto(String code, String label) {}
     public record SkillDto(String code, String label, BigDecimal level) {}
+    /** Último ID recibido de SMC en un período (escala /100). */
+    public record IdTrendPointDto(String periodId, BigDecimal score) {}
     public record EmployeeDetails(UUID employeeId, String fullName, String roleCode, String employmentStatus, BigDecimal idScore, String preferredShift,
-                                  String photoKey, boolean requiredChange, UUID companyId, String companyName, LocalDate employmentStartDate, List<SkillDto> skills, List<UnavailabilityDto> unavailability, List<AssignmentAuditDto> recentAssignments, TransferMiniDto transfer) {}
+                                  String photoKey, boolean requiredChange, UUID companyId, String companyName, LocalDate employmentStartDate, List<SkillDto> skills, List<UnavailabilityDto> unavailability, List<AssignmentAuditDto> recentAssignments, TransferMiniDto transfer, SkillProfiles.Source skillsSource, List<IdTrendPointDto> idTrend) {}
     public record TransferReasonDto(String code,String label) {}
     public record TransferDestinationDto(UUID id,String code,String name,String companyType,boolean alwaysActive) {}
     public record TransferRequest(UUID employeeId,UUID destinationCompanyId,String reasonCode,String observations) {}
@@ -100,10 +107,10 @@ public class AssignmentResource {
     public record CoverageResponse(LocalDate weekStart, List<CoverageCompanyDto> companies, int totalRequiredShifts, int totalAssignedShifts, int totalUnassignedShifts, int totalUncoveredPoints, double overallCoveragePct) {}
     public record ValidationProblem(String code, String message) {}
     public record EvaluationDto(UUID shiftOccurrenceId, String state, BigDecimal ic, List<ValidationProblem> blockers, List<String> warnings) {}
-    record ShiftTarget(PostEntity post, PostSkillRequirement requirement, CoordinationPost coordinationPost) {}
+    record ShiftTarget(PostEntity post, Requirements requirement, CoordinationPost coordinationPost) {}
 
     static ShiftTarget resolveShiftTarget(ShiftOccurrenceEntity shift, Map<UUID,PostEntity> posts,
-                                          Map<UUID,PostSkillRequirement> requirements,
+                                          Map<UUID,Requirements> requirements,
                                           Map<UUID,CoordinationPost> coordinationPosts) {
         if (shift.postId != null) return new ShiftTarget(posts.get(shift.postId), requirements.get(shift.postId), null);
         if (shift.coordinationPostId != null) return new ShiftTarget(null, null, coordinationPosts.get(shift.coordinationPostId));
@@ -111,7 +118,7 @@ public class AssignmentResource {
     }
     public record DraftSaveResponse(UUID planId, Instant savedAt, String savedBy) {}
     public record CompatibilitySkillDto(String code,String label,BigDecimal actual,BigDecimal required,boolean meets) {}
-    public record CompatibilityDetails(UUID assignmentId,UUID employeeId,String employeeName,UUID postId,String postCode,String postName,BigDecimal ic,int skillsMet,int skillsTotal,double compliancePct,List<CompatibilitySkillDto> skills) {}
+    public record CompatibilityDetails(UUID assignmentId,UUID employeeId,String employeeName,UUID postId,String postCode,String postName,BigDecimal ic,int skillsMet,int skillsTotal,Double compliancePct,List<CompatibilitySkillDto> skills,BigDecimal recordedIc,SkillProfiles.Source skillsSource,String calculationStatus,List<AssignmentHistory.Step> history) {}
     public record PostRequirementDto(String code,String label,BigDecimal required) {}
     public record ConsignmentMini(String code,String title,String instruction,String priority) {}
     public record PostDetails(UUID postId,String postCode,String postName,String tier,BigDecimal fhe,String clientName,String pointName,String city,List<PostRequirementDto> requirements,List<ConsignmentMini> consignments,List<Map<String,String>> recentNews) {}
@@ -220,20 +227,22 @@ public class AssignmentResource {
             List<PostPlanningCycleSnapshot> cycleSnapshots=PostPlanningCycleSnapshot.list("instanceCountryId=?1 and postId in ?2",tenant.instanceCountryId(),postIds);
             cycleByPost=cycleSnapshots.stream().collect(Collectors.toMap(x->x.postId,x->x));
         }
-        Map<UUID,PostSkillRequirement> requirementByPost=postIds.isEmpty()?Map.of():PostSkillRequirement.<PostSkillRequirement>list("instanceCountryId=?1 and postId in ?2",tenant.instanceCountryId(),postIds).stream()
-            .collect(Collectors.toMap(r->r.postId,r->r,(left,right)->left));
+        Map<UUID,Requirements> requirementByPost=skillProfiles.requirements(postIds);
+        // Ancla del ciclo por Puesto (la primera asignación viva): el frontend enmarca cada ciclo desde ahí.
+        Map<UUID,LocalDate> anchorByPost=cycleAnchors(postIds,"post_id");
+        Map<UUID,LocalDate> anchorByCoordination=cycleAnchors(coordinationPosts.stream().map(x->x.id).collect(Collectors.toSet()),"coordination_post_id");
         List<PostDto> postDtos=new ArrayList<>();
         for(PostEntity p:allPosts){
             PostPlanningCycleSnapshot c=cycleByPost.get(p.id);
-            PostSkillRequirement r=requirementByPost.get(p.id);
+            Requirements r=requirementByPost.get(p.id);
             postDtos.add(new PostDto(p.id,p.pointId,p.code,p.name,p.format,p.fhe,p.tier,
-                c==null?null:c.rotationCode,c==null?null:c.cycleLengthDays,c==null?null:c.sourceVersion,
-                "OPERATIONAL",null,r==null?null:r.requiredRoleCode,null));
+                c==null?null:c.rotationCode,c==null?null:c.effectiveCycleDays(),c==null?null:c.sourceVersion,
+                "OPERATIONAL",null,r==null?null:r.requiredRoleCode,null,anchorByPost.get(p.id)));
         }
         for(CoordinationPost p:coordinationPosts){
             SupervisionRoute route="SUPERVISION".equals(p.postType)?activeCoordinationRoute(p.id):null;
             postDtos.add(new PostDto(p.id,null,p.code,p.name,p.format,null,null,p.rotation,cycleLength(p.rotation),"COO",
-                "COORDINATION",p.postType,coordinationRequiredRole(p),route==null?null:route.name));
+                "COORDINATION",p.postType,coordinationRequiredRole(p),route==null?null:route.name,anchorByCoordination.get(p.id)));
         }
         return new WeekResponse(
             planDto(plan),
@@ -347,14 +356,30 @@ public class AssignmentResource {
         reconcileDueTransfers();
         EmployeeOperationalSnapshot e=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),employeeId).firstResult();if(e==null)throw new NotFoundException();
         EmployeeCompanyTransfer transfer=openTransfer(employeeId);boolean visible=scope.allowedCompanyIds().contains(e.companyId)||(transfer!=null&&scope.allowedCompanyIds().contains(transfer.destinationCompanyId));if(!visible)throw new ForbiddenException("Colaborador fuera del alcance del usuario.");
-        EmployeeSkillSnapshot skills=EmployeeSkillSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),employeeId).firstResult();List<SkillDto> skillDtos=skills==null?List.of():skillDtos(skills);
+        EmployeeSkills skills=skillProfiles.employee(employeeId);List<SkillDto> skillDtos=skills==null?List.of():skillDtos(skills);
         List<EmployeeUnavailabilitySnapshot> unavs=EmployeeUnavailabilitySnapshot.list("instanceCountryId=?1 and employeeId=?2 order by startsAt desc",tenant.instanceCountryId(),employeeId);
         List<OperationalAssignmentEntity> recent=OperationalAssignmentEntity.find("instanceCountryId=?1 and (employeeId=?2 or actualEmployeeId=?2) and status<>'REMOVED' order by updatedAt desc",tenant.instanceCountryId(),employeeId).page(Page.of(0,12)).list();
         Map<UUID,ShiftOccurrenceEntity> shifts=shiftMap(recent.stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet()));Set<UUID> postIds=shifts.values().stream().map(s->s.postId).filter(Objects::nonNull).collect(Collectors.toSet());Map<UUID,PostEntity> posts=postIds.isEmpty()?Map.of():PostEntity.<PostEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),postIds).stream().collect(Collectors.toMap(x->x.id,x->x));
         Set<UUID> coordinationPostIds=shifts.values().stream().map(s->s.coordinationPostId).filter(Objects::nonNull).collect(Collectors.toSet());Map<UUID,CoordinationPost> coordinationPosts=coordinationPostIds.isEmpty()?Map.of():CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),coordinationPostIds).stream().collect(Collectors.toMap(x->x.id,x->x));
         List<AssignmentAuditDto> audits=recent.stream().map(a->{ShiftOccurrenceEntity sh=shifts.get(a.shiftOccurrenceId);PostEntity post=sh==null||sh.postId==null?null:posts.get(sh.postId);CoordinationPost cp=sh==null||sh.coordinationPostId==null?null:coordinationPosts.get(sh.coordinationPostId);return new AssignmentAuditDto(post!=null?post.code:cp!=null?cp.code:"—",post!=null?post.name:cp!=null?cp.name:"—",sh==null?"—":sh.shiftName,sh==null?null:sh.startsAt,a.status,a.actualAssignedByUsername!=null?a.actualAssignedByUsername:a.assignedByUsername);}).toList();
         Company company=Company.find("id=?1 and instanceCountryId=?2",e.companyId,tenant.instanceCountryId()).firstResult();String direction=transfer==null?null:(viewingCompanyId!=null&&Objects.equals(transfer.destinationCompanyId,viewingCompanyId)?"INCOMING":"OUTGOING");
-        return new EmployeeDetails(e.employeeId,e.fullName,e.roleCode,e.employmentStatus,e.idScore,e.preferredShift,e.photoKey,e.requiredChange,e.companyId,company==null?"—":company.name,e.employmentStartDate,skillDtos,unavs.stream().map(this::unavailabilityDto).toList(),audits,transfer==null?null:transferMini(transfer,direction));
+        return new EmployeeDetails(e.employeeId,e.fullName,e.roleCode,e.employmentStatus,e.idScore,e.preferredShift,e.photoKey,e.requiredChange,e.companyId,company==null?"—":company.name,e.employmentStartDate,skillDtos,unavs.stream().map(this::unavailabilityDto).toList(),audits,transfer==null?null:transferMini(transfer,direction),skills==null?null:skills.source,idTrend(employeeId));
+    }
+
+    /** Evolución del ID: el último valor aplicado de cada período SMC, hasta los 3 períodos más recientes, en orden cronológico. */
+    private List<IdTrendPointDto> idTrend(UUID employeeId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows=EmployeeOperationalSnapshot.getEntityManager().createNativeQuery("""
+            select period_id, score from (
+              select distinct on (period_id) period_id, score
+              from smc_performance_index_event
+              where instance_country_id=:tenant and employee_id=:employee and applied=true
+              order by period_id, calculated_at desc) ultimo
+            order by period_id desc limit 3
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employeeId).getResultList();
+        List<IdTrendPointDto> points=new ArrayList<>(rows.stream().map(r->new IdTrendPointDto((String)r[0],(BigDecimal)r[1])).toList());
+        Collections.reverse(points);
+        return points;
     }
 
     @GET @Path("/transfer-reasons")
@@ -412,22 +437,25 @@ public class AssignmentResource {
             if(r==null)throw new NotFoundException("Asignación no encontrada");plan=plan(r.planId);scope.requireEditorForCompany(plan.companyId);
         }else plan=plan(a.assignmentPlanId);
         scope.requireCompany(plan.companyId);
+        OperationalAssignmentEntity stored=a;
         if(canViewDraft(plan.companyId))a=publications.overlay(plan,publications.active(plan)).stream().filter(view->view.id.equals(assignmentId)).findFirst().orElse(a);
         if(a==null)throw new NotFoundException("La propuesta ya no está disponible");
+        // Lo que no es la fila guardada es la vista de un cambio del Borrador (overlay).
+        List<AssignmentHistory.Step> history=AssignmentHistory.steps(em,tenant.instanceCountryId(),stored,a==stored?null:a);
         ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2",a.shiftOccurrenceId,tenant.instanceCountryId()).firstResult();
         if(shift==null) throw new NotFoundException("Turno no encontrado");
         UUID employeeId=a.effectiveEmployeeId(); EmployeeOperationalSnapshot employee=employeeId==null?null:EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),employeeId).firstResult();
         if(shift.coordinationPostId!=null){
             CoordinationPost post=CoordinationPost.find("id=?1 and instanceCountryId=?2",shift.coordinationPostId,tenant.instanceCountryId()).firstResult();
             if(post==null)throw new NotFoundException("Puesto de Coordinación no encontrado");
-            return new CompatibilityDetails(a.id,employeeId,employee==null?"—":employee.fullName,post.id,post.code,post.name,null,0,0,100d,List.of());
+            return new CompatibilityDetails(a.id,employeeId,employee==null?"—":employee.fullName,post.id,post.code,post.name,null,0,0,null,List.of(),a.compatibilityIndex,null,"NOT_APPLICABLE",history);
         }
         PostEntity post=PostEntity.find("id=?1 and instanceCountryId=?2",shift.postId,tenant.instanceCountryId()).firstResult();
         if(post==null) throw new NotFoundException("Puesto no encontrado");
-        EmployeeSkillSnapshot actual=employeeId==null?null:EmployeeSkillSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),employeeId).firstResult();
-        PostSkillRequirement required=PostSkillRequirement.find("instanceCountryId=?1 and postId=?2",tenant.instanceCountryId(),post.id).firstResult();
+        EmployeeSkills actual=employeeId==null?null:skillProfiles.employee(employeeId);
+        Requirements required=skillProfiles.requirement(post.id);
         List<CompatibilitySkillDto> skills=compatibilitySkills(actual,required); int met=(int)skills.stream().filter(CompatibilitySkillDto::meets).count(); double compliance=skills.isEmpty()?0d:roundPct(100d*met/skills.size());
-        return new CompatibilityDetails(a.id,employeeId,employee==null?"—":employee.fullName,post.id,post.code,post.name,a.compatibilityIndex,met,skills.size(),compliance,skills);
+        return new CompatibilityDetails(a.id,employeeId,employee==null?"—":employee.fullName,post.id,post.code,post.name,compatibility(actual,required),met,skills.size(),skills.isEmpty()?null:compliance,skills,a.compatibilityIndex,actual==null?null:actual.source,actual==null?"MISSING_SMC":required==null?"MISSING_POST_CONFIG":"CALCULATED",history);
     }
 
     @GET
@@ -436,7 +464,7 @@ public class AssignmentResource {
     public PostDetails postDetails(@PathParam("postId") UUID postId) {
         PostEntity post=PostEntity.find("id=?1 and instanceCountryId=?2",postId,tenant.instanceCountryId()).firstResult(); if(post==null) throw new NotFoundException("Puesto no encontrado");
         PointEntity point=PointEntity.find("id=?1 and instanceCountryId=?2",post.pointId,tenant.instanceCountryId()).firstResult(); if(point==null) throw new NotFoundException("Punto no encontrado"); scope.requireCompany(point.companyId);
-        PostSkillRequirement req=PostSkillRequirement.find("instanceCountryId=?1 and postId=?2",tenant.instanceCountryId(),post.id).firstResult();
+        Requirements req=skillProfiles.requirement(post.id);
         List<PostRequirementDto> requirements=postRequirementDtos(req);
         List<Consignment> candidates=Consignment.list("instanceCountryId=?1 and pointId=?2 and status='VIGENTE' order by priority desc,code",tenant.instanceCountryId(),point.id);
         List<Consignment> cs=candidates.stream().filter(c->"POINT".equals(c.scopeType)||ConsignmentPostScope.count("instanceCountryId=?1 and consignmentId=?2 and postId=?3",tenant.instanceCountryId(),c.id,post.id)>0).toList();
@@ -457,8 +485,8 @@ public class AssignmentResource {
         Set<UUID> coordinationPostIds=shifts.stream().map(x->x.coordinationPostId).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<UUID,PostEntity> posts=postIds.isEmpty()?Map.of():PostEntity.<PostEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),postIds).stream().collect(Collectors.toMap(x->x.id,x->x));
         Map<UUID,CoordinationPost> coordinationPosts=coordinationPostIds.isEmpty()?Map.of():CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),coordinationPostIds).stream().collect(Collectors.toMap(x->x.id,x->x));
-        Map<UUID,PostSkillRequirement> requirements=postIds.isEmpty()?Map.of():PostSkillRequirement.<PostSkillRequirement>list("instanceCountryId=?1 and postId in ?2",tenant.instanceCountryId(),postIds).stream().collect(Collectors.toMap(x->x.postId,x->x));
-        EmployeeSkillSnapshot employeeSkills=EmployeeSkillSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),employeeId).firstResult();
+        Map<UUID,Requirements> requirements=skillProfiles.requirements(postIds);
+        EmployeeSkills employeeSkills=skillProfiles.employee(employeeId);
         boolean transferPending=openTransfer(employeeId)!=null;
         Instant minStart=shifts.stream().map(x->x.startsAt).min(Comparator.naturalOrder()).orElse(Instant.now());
         Instant maxEnd=shifts.stream().map(x->x.endsAt).max(Comparator.naturalOrder()).orElse(minStart);
@@ -482,7 +510,7 @@ public class AssignmentResource {
         List<EvaluationDto> out=new ArrayList<>(shifts.size());
         for(ShiftOccurrenceEntity shift:shifts){
             ShiftTarget target=resolveShiftTarget(shift,posts,requirements,coordinationPosts);
-            PostEntity post=target.post();PostSkillRequirement req=target.requirement();CoordinationPost coordinationPost=target.coordinationPost();
+            PostEntity post=target.post();Requirements req=target.requirement();CoordinationPost coordinationPost=target.coordinationPost();
             List<ValidationProblem> hard=new ArrayList<>();
             if(!AssignmentPublicationService.fillable(shift.startsAt,shift.endsAt,!occupied.contains(shift.id),now,margin)) hard.add(new ValidationProblem("PUBLICACION_HOY",closedMessage));
             if(revisionRequired) hard.add(new ValidationProblem("REVISION_REQUIRED","Abra una revisión en Borrador."));
@@ -502,7 +530,7 @@ public class AssignmentResource {
             List<String> soft=post==null?coordinationWarnings(employee):warnings(post,employee,req);
             BigDecimal ic=post==null?null:compatibility(employeeSkills,req);
             if(ic!=null&&ic.compareTo(BigDecimal.valueOf(100))<0)soft.add("IC "+ic.stripTrailingZeros().toPlainString()+"%: compatibilidad inferior a 100% (alerta, no bloqueo).");
-            boolean icCompliant=coordinationPost!=null||ic!=null&&ic.compareTo(BigDecimal.valueOf(100))>=0;
+            boolean icCompliant=coordinationPost!=null||employeeSkills!=null&&req!=null&&compatibilitySkills(employeeSkills,req).stream().allMatch(CompatibilitySkillDto::meets);
             boolean idCompliant=coordinationPost!=null||post!=null&&employee.idScore!=null&&employee.idScore.doubleValue()>=tierMinimum(post.tier);
             String state=!hard.isEmpty()?"RED":(icCompliant&&idCompliant?"GREEN":"AMBER");
             out.add(new EvaluationDto(shift.id,state,ic,hard,soft));
@@ -654,8 +682,10 @@ public class AssignmentResource {
         Instant coverFrom=incidentCoverage&&shift.startsAt.isBefore(Instant.now())?Instant.now():shift.startsAt;
         List<ValidationProblem> blockers=blockers(plan,shift,employee,!incidentCoverage,null,coverFrom);
         if(!blockers.isEmpty()) return Response.status(Response.Status.CONFLICT).entity(Map.of("blocking",true,"problems",blockers)).build();
-        List<String> warnings=post==null?coordinationWarnings(employee):warnings(post,employee);
-        BigDecimal ic=post==null?null:compatibility(post.id,employee.employeeId);
+        EmployeeSkills evaluatedSkills=post==null?null:skillProfiles.employee(employee.employeeId);
+        Requirements evaluatedRequirements=post==null?null:skillProfiles.requirement(post.id);
+        List<String> warnings=post==null?coordinationWarnings(employee):warnings(post,employee,evaluatedRequirements);
+        BigDecimal ic=post==null?null:compatibility(evaluatedSkills,evaluatedRequirements);
         if(ic!=null && ic.compareTo(BigDecimal.valueOf(100))<0) warnings.add("IC " + ic.stripTrailingZeros().toPlainString() + "%: compatibilidad inferior a 100% (alerta, no bloqueo).");
 
         OperationalAssignmentEntity existing=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,shift.id).firstResult();
@@ -667,8 +697,8 @@ public class AssignmentResource {
         // dentro del margen se cubre directo (cobertura urgente). Sin Borrador, el cambio se aplica directo sobre lo
         // publicado (POST_PUBLICATION_ASSIGNMENT / REASSIGNMENT_CREATED) y el plan sigue publicado.
         if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)!=null&&proposesInRevision(existing!=null,publications.editable(shift.startsAt))) {
-            publications.save(plan,shift,employee.employeeId,ic,employee.idScore,warnings,actor,req.reason());
-            OperationalAssignmentEntity proposal=publications.overlay(plan,publications.active(plan)).stream().filter(a->a.shiftOccurrenceId.equals(shift.id)).findFirst().orElseThrow();
+            PublicationEntities.Entry change=publications.save(plan,shift,employee.employeeId,ic,employee.idScore,warnings,actor,req.reason());
+            OperationalAssignmentEntity proposal=publications.proposal(plan,change);
             return Response.ok(toAssignmentDto(proposal,employee)).build();
         }
         String eventType;
@@ -695,6 +725,7 @@ public class AssignmentResource {
                 recordEvent(plan,existing,shift,eventType,before,employee.employeeId,actor,existing.reassignmentReason,assignmentPayload(warnings,ic,employee.idScore));
             }
         }
+        existing.compatibilityEvidenceJson=shift.postId==null?null:evidence(evaluatedSkills,evaluatedRequirements);
         existing.compatibilityIndex=ic; existing.idScore=employee.idScore; existing.warningJson=json(warnings);
         if(!"REASSIGNMENT_CREATED".equals(eventType))
             recordEvent(plan,existing,shift,eventType,previousEmployee,employee.employeeId,actor,req.reason(),assignmentPayload(warnings,ic,employee.idScore));
@@ -802,6 +833,8 @@ public class AssignmentResource {
             if(employee==null)throw conflict("PERSONA_NO_DISPONIBLE","Un colaborador ya no existe.");
             List<ValidationProblem> problems=blockers(plan,s,employee,false,lookups);
             if(!problems.isEmpty())throw new WebApplicationException(Response.status(409).entity(Map.of("message","La publicación no cumple la disponibilidad actual.","problems",problems)).build());
+            a.compatibilityIndex=s.postId==null?null:compatibility(lookups.skills.get(employee.employeeId),lookups.requirements.get(s.postId));
+            a.compatibilityEvidenceJson=s.postId==null?null:evidence(lookups.skills.get(employee.employeeId),lookups.requirements.get(s.postId));
         }
         assignments=assignments.stream().filter(a->!"REMOVED".equals(a.status)).toList();
         List<ShiftOccurrenceEntity> openShifts=shifts.stream().filter(s->s.endsAt.isAfter(now)).toList();
@@ -831,6 +864,7 @@ public class AssignmentResource {
         List<UUID> conflicted=publications.conflicts(plan,revision,null);
         if(!conflicted.isEmpty())throw conflict("REVISION_OBSOLETA",publications.staleMessage(conflicted));
         String publisher=identity.getPrincipal().getName();Instant now=publications.now();
+        Duration margin=publications.margin(); // una sola lectura: dentro de los ciclos era una consulta por cambio
         Map<UUID,ShiftOccurrenceEntity> shifts=planShifts(plan).stream().collect(Collectors.toMap(s->s.id,s->s));
         List<PublicationEntities.Entry> changes=publications.entries(revision);
         overlapGuard.lock(changes.stream().map(e->e.employeeId).toList());
@@ -838,7 +872,7 @@ public class AssignmentResource {
         int expired=0;
         for(PublicationEntities.Entry e:changes){
             ShiftOccurrenceEntity s=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(s==null||!publications.editable(s.startsAt,now))continue;
+            if(s==null||!AssignmentPublicationService.editable(s.startsAt,now,margin))continue;
             if(!shifts.containsKey(e.shiftId))throw conflict("TURNO_RETIRADO","Un turno del Borrador ya no pertenece al plan vigente.");
             if(e.employeeId==null)continue;
             EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),e.employeeId).firstResult();
@@ -854,7 +888,7 @@ public class AssignmentResource {
         }
         for(PublicationEntities.Entry e:changes){
             ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(shift==null||!publications.editable(shift.startsAt,now)){
+            if(shift==null||!AssignmentPublicationService.editable(shift.startsAt,now,margin)){
                 expired++;publications.audit(plan,e.shiftId,"ASSIGNMENT_REVISION_EXPIRED",null,e.employeeId,publisher,"Cambio vencido: el turno ya empezó o está dentro del margen previo a su inicio",Map.of("revisionId",revision.id,"entryId",e.id));continue;
             }
             OperationalAssignmentEntity a=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,e.shiftId).firstResult();
@@ -867,7 +901,10 @@ public class AssignmentResource {
                 a.actualEmployeeId=e.employeeId;a.actualAssignedByUsername=e.modifiedBy;a.actualAssignedAt=e.modifiedAt;
                 a.reassignmentReason=e.reason;a.idScore=employee.idScore;
                 List<String> warnings=shift.postId==null?coordinationWarnings(employee):warnings(PostEntity.findById(shift.postId),employee);
-                a.compatibilityIndex=shift.postId==null?null:compatibility(shift.postId,e.employeeId);
+                EmployeeSkills evaluatedSkills=shift.postId==null?null:skillProfiles.employee(e.employeeId);
+                Requirements evaluatedRequirements=shift.postId==null?null:skillProfiles.requirement(shift.postId);
+                a.compatibilityIndex=shift.postId==null?null:compatibility(evaluatedSkills,evaluatedRequirements);
+                a.compatibilityEvidenceJson=shift.postId==null?null:evidence(evaluatedSkills,evaluatedRequirements);
                 if(a.compatibilityIndex!=null&&a.compatibilityIndex.compareTo(BigDecimal.valueOf(100))<0)warnings.add("IC "+a.compatibilityIndex+"%: compatibilidad inferior a 100% (alerta, no bloqueo).");
                 a.warningJson=json(warnings);
             }
@@ -981,6 +1018,8 @@ public class AssignmentResource {
         scope.requireEditorForCompany(trigger.companyId);
         UUID companyId=trigger.companyId,ic=tenant.instanceCountryId();
         Instant now=publications.now();
+        // El margen se lee una vez: dentro del ciclo era una consulta por turno (~20.000 en 9 semanas) con los planes bloqueados.
+        Duration margin=publications.margin();
         LocalDate from=now.atZone(OPERATING_ZONE).toLocalDate(),to=CycleProjection.lastDay(from);
 
         // Celdas: los turnos de cada semana del horizonte (se crea el plan y sus turnos si la semana aún no existe).
@@ -1002,20 +1041,21 @@ public class AssignmentResource {
                 String key=projectionRowKey(s);
                 rowSample.putIfAbsent(key,s);
                 if(s.postId!=null)postIds.add(s.postId);else coordinationIds.add(s.coordinationPostId);
-                raw.add(new RawCell(key,d,s.id,occupant.get(s.id),closed||!publications.editable(s.startsAt,now)));
+                raw.add(new RawCell(key,d,s.id,occupant.get(s.id),closed||!AssignmentPublicationService.editable(s.startsAt,now,margin)));
                 planByShift.put(s.id,plan.id);
             }
         }
         // Consola solo afecta su turno (y el siguiente que libera un Adelanto): esas celdas no se proyectan.
+        // Tampoco un turno que el sorteo de puestos ya resolvió: devolverlo al agente planificado cruzaría turnos y lo dejaría vacío.
         Set<UUID> consola=planByShift.isEmpty()?Set.of():new HashSet<>(em.createQuery("select a.shiftOccurrenceId from OperationalAssignmentEntity a "
-                +"where a.instanceCountryId=:ic and a.shiftOccurrenceId in :shifts and (a.reassignmentReason like 'Consola%' or a.reassignmentReason like 'ADELANTO%')",UUID.class)
+                +"where a.instanceCountryId=:ic and a.shiftOccurrenceId in :shifts and (a.reassignmentReason like 'Consola%' or a.reassignmentReason like 'ADELANTO%' or a.reassignmentReason like 'Sorteo automático%')",UUID.class)
             .setParameter("ic",ic).setParameter("shifts",planByShift.keySet()).getResultList());
         List<CycleProjection.Cell> cells=raw.stream().map(c->new CycleProjection.Cell(c.row(),c.date(),c.shift(),c.occupant(),c.locked()||consola.contains(c.shift()))).toList();
 
         // Filas: ciclo de la rotación del Puesto (ciclo de planificación o, si no lo trae, el formato).
         Map<UUID,PostEntity> posts=postIds.isEmpty()?Map.of():PostEntity.<PostEntity>list("instanceCountryId=?1 and id in ?2",ic,postIds).stream().collect(Collectors.toMap(p->p.id,p->p));
         Map<UUID,Integer> cycles=postIds.isEmpty()?Map.of():PostPlanningCycleSnapshot.<PostPlanningCycleSnapshot>list("instanceCountryId=?1 and postId in ?2",ic,postIds).stream()
-            .filter(c->c.cycleLengthDays!=null&&c.cycleLengthDays>0).collect(Collectors.toMap(c->c.postId,c->c.cycleLengthDays,(x,y)->x));
+            .filter(c->c.effectiveCycleDays()!=null&&c.effectiveCycleDays()>0).collect(Collectors.toMap(c->c.postId,PostPlanningCycleSnapshot::effectiveCycleDays,(x,y)->x));
         Map<UUID,CoordinationPost> coordination=coordinationIds.isEmpty()?Map.of():CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and id in ?2",ic,coordinationIds).stream().collect(Collectors.toMap(p->p.id,p->p));
         List<CycleProjection.Row> rows=new ArrayList<>();
         Map<String,String> labels=new HashMap<>();
@@ -1176,10 +1216,11 @@ public class AssignmentResource {
             }
         }else{
             // Borrador de revisión: el cambio que ya no cumple se deja vacío (no vuelve a lo publicado antes).
+            Duration margin=publications.margin();
             for(PublicationEntities.Entry e:publications.entries(revision)){
                 if(e.employeeId==null)continue;
                 ShiftOccurrenceEntity s=shifts.get(e.shiftId);
-                if(s==null||!publications.editable(s.startsAt,now))continue;
+                if(s==null||!AssignmentPublicationService.editable(s.startsAt,now,margin))continue;
                 EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),e.employeeId).firstResult();
                 List<ValidationProblem> problems=employee==null?List.of(new ValidationProblem("PERSONA_NO_DISPONIBLE","El colaborador ya no existe.")):blockers(plan,s,employee,true);
                 if(problems.isEmpty())continue;
@@ -1409,6 +1450,19 @@ public class AssignmentResource {
     private String coordinationRequiredRole(CoordinationPost post){return "SUPERVISION".equals(post.postType)?"SUPERVISOR_SEGURIDAD":"MONITOR";}
     private Integer cycleLength(String rotation){return "6-2".equals(rotation)?8:"6-1".equals(rotation)||"5-2".equals(rotation)?7:null;}
 
+    /** Ancla del ciclo por Puesto: la fecha de su primera asignación viva (regla del 17/12: el ciclo empieza ahí). */
+    private Map<UUID,LocalDate> cycleAnchors(Set<UUID> ids,String column){
+        if(ids.isEmpty())return Map.of();
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows=em.createNativeQuery("select so."+column+", min(so.local_date) from operational_assignment oa "
+                +"join shift_occurrence so on so.id=oa.shift_occurrence_id "
+                +"where so.instance_country_id=:ic and so."+column+" in (:ids) and oa.status<>'REMOVED' group by so."+column)
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("ids",ids).getResultList();
+        Map<UUID,LocalDate> anchors=new HashMap<>();
+        for(Object[] r:rows)anchors.put((UUID)r[0],r[1] instanceof LocalDate d?d:((java.sql.Date)r[1]).toLocalDate());
+        return anchors;
+    }
+
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee){return blockers(plan,shift,employee,false);}
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee,boolean draft){
         return blockers(plan,shift,employee,draft,null);
@@ -1463,11 +1517,11 @@ public class AssignmentResource {
         List<Object[]> entries=em.createQuery("select e.employeeId,s from AssignmentRevisionEntry e, ShiftOccurrenceEntity s "
                 +"where e.instanceCountryId=:ic and s.instanceCountryId=:ic and e.revisionId=:revision and s.id=e.shiftId and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
             .setParameter("ic",ic).setParameter("revision",revision.id).setParameter("to",shift.endsAt).setParameter("from",shift.startsAt).getResultList();
-        Instant now=publications.now();
+        Instant now=publications.now();Duration margin=publications.margin();
         Set<UUID> replaced=new HashSet<>();List<ShiftOccurrenceEntity> result=new ArrayList<>();
         for(Object[] e:entries){
             ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)e[1];
-            if(!s.required||!publications.editable(s.startsAt,now)) continue;
+            if(!s.required||!AssignmentPublicationService.editable(s.startsAt,now,margin)) continue;
             replaced.add(s.id);
             if(employeeId.equals(e[0])) result.add(s);
         }
@@ -1479,12 +1533,12 @@ public class AssignmentResource {
     }
 
     private List<String> warnings(PostEntity post, EmployeeOperationalSnapshot employee){
-        PostSkillRequirement req=PostSkillRequirement.find("instanceCountryId=?1 and postId=?2",tenant.instanceCountryId(),post.id).firstResult();
+        Requirements req=skillProfiles.requirement(post.id);
         return warnings(post,employee,req);
     }
-    private List<String> warnings(PostEntity post, EmployeeOperationalSnapshot employee, PostSkillRequirement req){
+    private List<String> warnings(PostEntity post, EmployeeOperationalSnapshot employee, Requirements req){
         List<String> warnings=new ArrayList<>();
-        if(req!=null&&!rolePolicy.matchesRequiredRole(req.requiredRoleCode,employee.roleCode)) warnings.add("Rol distinto al perfil preferido del Puesto: alerta de compatibilidad, no bloqueo.");
+        if(req!=null&&req.requiredRoleCode!=null&&!rolePolicy.matchesRequiredRole(req.requiredRoleCode,employee.roleCode)) warnings.add("Rol distinto al perfil preferido del Puesto: alerta de compatibilidad, no bloqueo.");
         if(employee.requiredChange) warnings.add("Colaborador marcado Cambio Requerido: alerta, no bloqueo mientras siga activo.");
         double min=tierMinimum(post.tier);
         if(employee.idScore!=null&&employee.idScore.doubleValue()<min) warnings.add("ID "+employee.idScore.stripTrailingZeros().toPlainString()+" menor al mínimo TIER "+post.tier+" ("+min+"): alerta, no bloqueo.");
@@ -1496,17 +1550,16 @@ public class AssignmentResource {
         return warnings;
     }
 
-    private BigDecimal compatibility(UUID postId, UUID employeeId){
-        EmployeeSkillSnapshot a=EmployeeSkillSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),employeeId).firstResult();
-        PostSkillRequirement r=PostSkillRequirement.find("instanceCountryId=?1 and postId=?2",tenant.instanceCountryId(),postId).firstResult();
-        return compatibility(a,r);
+    private String evidence(EmployeeSkills actual,Requirements required){
+        Map<String,Object> evidence=new LinkedHashMap<>();
+        evidence.put("evaluatedAt",Instant.now());evidence.put("source",actual==null?null:actual.source);
+        evidence.put("skills",actual==null?List.of():skillDtos(actual));evidence.put("requirements",postRequirementDtos(required));
+        evidence.put("configId",required==null?null:required.configId);evidence.put("configUpdatedAt",required==null?null:required.updatedAt);
+        evidence.put("ic",compatibility(actual,required));return json(evidence);
     }
-    private BigDecimal compatibility(EmployeeSkillSnapshot a, PostSkillRequirement r){
-        if(a==null||r==null) return null;
-        double[] av=a.values(),rv=r.values(); double numerator=0,denominator=0;
-        for(int i=0;i<rv.length;i++){numerator+=Math.min(av[i],rv[i]);denominator+=rv[i];}
-        double pct=denominator==0?100:Math.min(100,100*numerator/denominator);
-        return BigDecimal.valueOf(pct).setScale(1,RoundingMode.HALF_UP);
+
+    private BigDecimal compatibility(EmployeeSkills a, Requirements r){
+        return SkillProfiles.compatibility(a,r);
     }
 
     private List<ShiftOccurrenceEntity> planShifts(AssignmentPlanEntity plan){
@@ -1561,7 +1614,8 @@ public class AssignmentResource {
     private static final class PublishLookups {
         record Occupied(UUID assignmentId,UUID planId,ShiftOccurrenceEntity shift){}
         final Map<UUID,EmployeeOperationalSnapshot> employees=new HashMap<>();
-        final Map<UUID,EmployeeSkillSnapshot> skills=new HashMap<>();
+        final Map<UUID,EmployeeSkills> skills=new HashMap<>();
+        final Map<UUID,Requirements> requirements=new HashMap<>();
         final Set<UUID> openTransfers=new HashSet<>();
         final Map<UUID,List<EmployeeUnavailabilitySnapshot>> unavailability=new HashMap<>();
         final Map<UUID,CoordinationPost> coordinationPosts=new HashMap<>();
@@ -1601,10 +1655,11 @@ public class AssignmentResource {
             if(a.employeeId!=null)employeeIds.add(a.employeeId);
             if(a.effectiveEmployeeId()!=null)employeeIds.add(a.effectiveEmployeeId());
         }
+        l.requirements.putAll(skillProfiles.requirements(shifts.stream().map(s->s.postId).filter(Objects::nonNull).collect(Collectors.toSet())));
         Set<UUID> coordinationIds=shifts.stream().map(s->s.coordinationPostId).filter(Objects::nonNull).collect(Collectors.toSet());
         for(List<UUID> ids:chunks(employeeIds)){
             for(EmployeeOperationalSnapshot e:EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>list("instanceCountryId=?1 and employeeId in ?2",ic,ids))l.employees.putIfAbsent(e.employeeId,e);
-            for(EmployeeSkillSnapshot k:EmployeeSkillSnapshot.<EmployeeSkillSnapshot>list("instanceCountryId=?1 and employeeId in ?2",ic,ids))l.skills.putIfAbsent(k.employeeId,k);
+            l.skills.putAll(skillProfiles.employees(ids));
             for(EmployeeCompanyTransfer t:EmployeeCompanyTransfer.<EmployeeCompanyTransfer>list("instanceCountryId=?1 and employeeId in ?2 and status in ?3",ic,ids,List.of("PENDING_ACCEPTANCE","ACCEPTED_PENDING_EFFECTIVE")))l.openTransfers.add(t.employeeId);
             for(EmployeeUnavailabilitySnapshot u:EmployeeUnavailabilitySnapshot.<EmployeeUnavailabilitySnapshot>list("instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' order by startsAt",ic,ids))
                 l.unavailability.computeIfAbsent(u.employeeId,k->new ArrayList<>()).add(u);
@@ -1625,14 +1680,12 @@ public class AssignmentResource {
 
     private Map<String,Object> publicationAssignmentSnapshot(OperationalAssignmentEntity a,PublishLookups lookups,Map<UUID,ShiftOccurrenceEntity> planShifts){
         Map<String,Object> m=new LinkedHashMap<>();
-        m.put("assignmentId",a.id);m.put("shiftOccurrenceId",a.shiftOccurrenceId);m.put("employeeId",a.employeeId);m.put("ic",a.compatibilityIndex);m.put("idScore",a.idScore);
+        m.put("assignmentId",a.id);m.put("shiftOccurrenceId",a.shiftOccurrenceId);m.put("employeeId",a.employeeId);m.put("ic",a.compatibilityIndex);m.put("idScore",a.idScore);m.put("compatibilityEvidence",a.compatibilityEvidenceJson);
         if(a.employeeId!=null){
             EmployeeOperationalSnapshot e=lookups.employees.get(a.employeeId);
-            EmployeeSkillSnapshot skills=lookups.skills.get(a.employeeId);
             ShiftOccurrenceEntity shift=planShifts.get(a.shiftOccurrenceId);
             if(shift==null)shift=ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2",a.shiftOccurrenceId,tenant.instanceCountryId()).firstResult();
             if(e!=null){m.put("roleCode",e.roleCode);m.put("employmentStatus",e.employmentStatus);m.put("requiredChange",e.requiredChange);m.put("rrhhSourceAt",e.updatedFromSourceAt);}
-            if(skills!=null){m.put("skills",skillDtos(skills));m.put("skillsSourceVersion",skills.sourceVersion);}
             if(shift!=null){
                 List<EmployeeUnavailabilitySnapshot> u=lookups.unavailabilityFor(a.employeeId,shift);
                 m.put("unavailability",u.stream().map(this::unavailabilityDto).toList());
@@ -1761,13 +1814,13 @@ public class AssignmentResource {
 
     private void reconcileDueTransfers(){List<EmployeeCompanyTransfer> due=EmployeeCompanyTransfer.list("instanceCountryId=?1 and status='ACCEPTED_PENDING_EFFECTIVE' and effectiveAt<=?2",tenant.instanceCountryId(),Instant.now());for(EmployeeCompanyTransfer t:due)completeTransfer(t,t.effectiveAt==null?Instant.now():t.effectiveAt);}
 
-    private List<SkillDto> skillDtos(EmployeeSkillSnapshot s){
+    private List<SkillDto> skillDtos(EmployeeSkills s){
         return List.of(new SkillDto("ATTENDANCE","Asistencia",s.skillDiscipline),new SkillDto("TACTICAL","Condición táctica",s.skillTactical),new SkillDto("ACCESS","Control de acceso",s.skillAccess),new SkillDto("PORTE","Porte Cajamarca",s.skillCommunication),new SkillDto("PATROL","Patrullas operativas",s.skillPatrol),new SkillDto("LEADERSHIP","Liderazgo",s.skillResponse),new SkillDto("CRITERION","Criterio operativo",s.skillObservation),new SkillDto("CUSTOMER","Atención al cliente",s.skillCustomer));
     }
-    private List<CompatibilitySkillDto> compatibilitySkills(EmployeeSkillSnapshot a,PostSkillRequirement r){ if(a==null||r==null)return List.of(); return List.of(
+    private List<CompatibilitySkillDto> compatibilitySkills(EmployeeSkills a,Requirements r){ if(a==null||r==null)return List.of(); return List.of(
         cskill("ATTENDANCE","Asistencia",a.skillDiscipline,r.skillDiscipline),cskill("TACTICAL","Condición táctica",a.skillTactical,r.skillTactical),cskill("ACCESS","Control de acceso",a.skillAccess,r.skillAccess),cskill("PORTE","Porte Cajamarca",a.skillCommunication,r.skillCommunication),cskill("PATROL","Patrullas operativas",a.skillPatrol,r.skillPatrol),cskill("LEADERSHIP","Liderazgo",a.skillResponse,r.skillResponse),cskill("CRITERION","Criterio operativo",a.skillObservation,r.skillObservation),cskill("CUSTOMER","Atención al cliente",a.skillCustomer,r.skillCustomer)); }
     private CompatibilitySkillDto cskill(String code,String label,BigDecimal actual,BigDecimal required){return new CompatibilitySkillDto(code,label,actual,required,actual!=null&&required!=null&&actual.compareTo(required)>=0);}
-    private List<PostRequirementDto> postRequirementDtos(PostSkillRequirement r){ if(r==null)return List.of(); return List.of(
+    private List<PostRequirementDto> postRequirementDtos(Requirements r){ if(r==null)return List.of(); return List.of(
         new PostRequirementDto("ATTENDANCE","Asistencia",r.skillDiscipline),new PostRequirementDto("TACTICAL","Condición táctica",r.skillTactical),new PostRequirementDto("ACCESS","Control de acceso",r.skillAccess),new PostRequirementDto("PORTE","Porte Cajamarca",r.skillCommunication),new PostRequirementDto("PATROL","Patrullas operativas",r.skillPatrol),new PostRequirementDto("LEADERSHIP","Liderazgo",r.skillResponse),new PostRequirementDto("CRITERION","Criterio operativo",r.skillObservation),new PostRequirementDto("CUSTOMER","Atención al cliente",r.skillCustomer)); }
 
     private UnavailabilityDto unavailabilityDto(EmployeeUnavailabilitySnapshot u){return new UnavailabilityDto(u.type,u.startsAt,u.endsAt,u.sourceRef,u.sourceReasonLabel);}

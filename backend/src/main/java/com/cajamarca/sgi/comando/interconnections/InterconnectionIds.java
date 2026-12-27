@@ -116,6 +116,14 @@ public final class InterconnectionIds {
     public static final String CCC_MONITOR_ASSIGNMENT = "SGI_CCC_SGI_COM_0016_v001";
     public static final String CLIENT_PROPOSAL_SUBMISSION = "SGI_CLT_SGI_COM_0002_v001";
 
+    // Cajamarca PATRIÆ (CJM_CON) lee datos operativos de SGI Comando (CR-CJM_CON-0003): token M2M de IDENT, program_code CJM_CON.
+    // No confundir con CM_CON (app LEGADO «Cajamarca Conmigo»), de más abajo.
+    public static final String CJM_CON_CURRENT_ASSIGNMENT = "CJM_CON_SGI_COM_0001_v001";
+    public static final String CJM_CON_OPERATIONAL_HISTORY = "CJM_CON_SGI_COM_0002_v001";
+    public static final String CJM_CON_SHIFTS_SUMMARY = "CJM_CON_SGI_COM_0003_v001";
+    public static final String CJM_CON_COMPANIES = "CJM_CON_SGI_COM_0004_v001";
+    public static final String CJM_CON_CURRENT_ASSIGNMENTS = "CJM_CON_SGI_COM_0005_v001";
+
     public static final String CM_CON_SHIFT_CONFIRMATION_REQUEST = "SGI_COM_CM_CON_0001_v001";
     public static final String CM_CON_SHIFT_CONFIRMATION_STATUS = "SGI_COM_CM_CON_0002_v001";
 

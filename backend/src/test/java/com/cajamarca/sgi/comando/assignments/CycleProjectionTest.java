@@ -44,6 +44,56 @@ class CycleProjectionTest {
         return r.ops().stream().filter(o -> o.action() == action).map(o -> (int) (o.date().toEpochDay() - DAY1.toEpochDay()) + 1).sorted().toList();
     }
 
+    /**
+     * rotation.cca de CRM (21/12/2026): en un 6-2 con alternancia el ciclo completo es de 16 días. La fila diurna la
+     * cubre A seis días, el sacafranco C dos, B (que venía de noche) seis y C otros dos; el día 17 vuelve a empezar.
+     */
+    @Test
+    void sixteenDayCcaCycleKeepsTheDayNightAlternation() {
+        Map<LocalDate,UUID> occ = new HashMap<>();
+        List<Edit> edits = new ArrayList<>();
+        for (int n = 1; n <= 16; n++) {
+            UUID who = n <= 6 ? A : n <= 8 ? C : n <= 14 ? B : C;
+            occ.put(day(n), who);
+            edits.add(new Edit(ROW, day(n), who, T1));
+        }
+        Result r = run(DAY1, 16, occ, edits);
+        Map<LocalDate,UUID> projected = apply(occ, r);
+        assertEquals(40, r.ops().size(), "los 40 días restantes del horizonte, ninguno de los 16 asignados a mano");
+        assertTrue(days(r, Action.REMOVE).isEmpty());
+        for (int n = 17; n <= 56; n++) {
+            int position = 1 + (n - 1) % 16;
+            UUID expected = position <= 6 ? A : position <= 8 ? C : position <= 14 ? B : C;
+            assertEquals(expected, projected.get(day(n)), "día " + n);
+        }
+        assertEquals(A, projected.get(day(17)), "el día 17 reinicia el ciclo");
+        assertEquals(B, projected.get(day(25)), "el segundo bloque sigue siendo de quien alterna");
+        // Repetir el mismo guardado no genera cambios.
+        assertTrue(run(DAY1, 16, projected, edits).ops().isEmpty());
+    }
+
+    /** Respuestas de CRM del 21/12/2026 (pregunta 7): cca.cycleDays solo manda con plantilla verificada. */
+    @Test
+    void cycleUsedByAssignmentsIsTheCcaCycleOnlyForAVerifiedTemplate() {
+        PostPlanningCycleSnapshot cycle = new PostPlanningCycleSnapshot();
+        cycle.cycleLengthDays = 8;
+        assertEquals(8, cycle.effectiveCycleDays(), "sin cca manda cycleLengthDays");
+        cycle.ccaCycleDays = 16;
+        cycle.ccaStatus = "verified_template";
+        assertEquals(16, cycle.effectiveCycleDays());
+        cycle.ccaStatus = "virtual_pool";
+        assertEquals(16, cycle.effectiveCycleDays(), "virtual_pool también es una plantilla verificada");
+        cycle.ccaStatus = "pending";
+        assertEquals(8, cycle.effectiveCycleDays(), "pending no certifica un ciclo");
+        cycle.ccaStatus = "otro_estado";
+        assertEquals(8, cycle.effectiveCycleDays(), "un estado desconocido no se interpreta");
+        cycle.ccaStatus = null;
+        assertEquals(8, cycle.effectiveCycleDays());
+        cycle.ccaStatus = "virtual_pool";
+        cycle.ccaCycleDays = null;
+        assertEquals(8, cycle.effectiveCycleDays(), "plantilla verificada sin cycleDays: ciclo base");
+    }
+
     @Test
     void positionFollowsTheReferenceCalendarAcrossWeekMonthAndYear() {
         assertEquals(1, CycleProjection.position(DAY1, LocalDate.parse("2026-12-14"), 8));

@@ -1,6 +1,12 @@
-import {idTrend} from '../lib/rules';
+import {formatPeriod} from '../lib/dates';
 
-export default function IdTrend({score,className=''}:{score:unknown;className?:string}){
-  const values=idTrend(score);
-  return <div className={`id-trend ${className}`.trim()}><span>{values[0]}</span><i/><span>{values[1]}</span><i/><span>{values[2]}</span></div>;
+type Point={periodId:string;score:number};
+
+/** Evolución real del ID: el último valor de cada período SMC (hasta 3), con su etiqueta de período. */
+export default function IdTrend({points,className='',emptyClassName=''}:{points?:Point[]|null;className?:string;emptyClassName?:string}){
+  if(!points?.length)return <p className={emptyClassName||undefined}>Sin historial de ID registrado.</p>;
+  return <div>
+    <div className={`id-trend ${className}`.trim()}>{points.map((p,i)=>[i>0?<i key={`linea-${p.periodId}`}/>:null,<span key={p.periodId}>{p.score}</span>])}</div>
+    <div className="id-trend-labels">{points.map(p=><span key={p.periodId}>{formatPeriod(p.periodId)}</span>)}</div>
+  </div>;
 }

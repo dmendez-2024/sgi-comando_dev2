@@ -33,9 +33,9 @@
    caja de scroll de la tabla y alargaban la página: quedaba espacio vacío para seguir bajando. */
 .cj-pilot.csl-pilot .csl-table-wrap .cj-data-table__scroll { position: relative; }
 .cj-pilot.csl-pilot .csl-table-wrap:focus-visible { outline: var(--cj-focus-width) solid var(--cj-focus); outline-offset: calc(-1 * var(--cj-focus-width)); }
-.cj-pilot.csl-pilot .csl-table { width: 100%; min-width: 82.25rem; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.cj-pilot.csl-pilot .csl-table { width: 100%; min-width: 84rem; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 /* Anchos fijos (las columnas no saltan al cambiar de página), cada uno el de su contenido más largo posible más el relleno de
-   la celda (8 px por lado): Categoría «Vulnerabilidad» con ícono, Código «VIS-83FD54B0», las dos etiquetas de estado (encabezado y etiqueta en dos líneas),
+   la celda (8 px por lado): Categoría «Vulnerabilidad» con ícono, Código «INC-2026-003503», las dos etiquetas de estado (encabezado y etiqueta en dos líneas),
    Prioridad «Crítica», la fecha en dos líneas y el botón Ver. Título y Cliente / Punto / Puesto no llevan ancho: se reparten lo
    que sobra y su texto baja de línea. El mínimo de la tabla les deja ~120 px a cada una; por debajo, la tabla se desplaza. */
 .csl-table th.csl-category-column { width: 9.5rem; }
@@ -46,7 +46,7 @@
 .csl-table .csl-subtype-note { display: block; max-width: 100%; font-size: .75rem; line-height: 1.2; text-align: center; white-space: normal; overflow-wrap: anywhere; color: var(--cj-text-muted, inherit); }
 .csl-table .csl-cumplimiento-column { width: 13rem; }
 .cj-pilot.csl-pilot .csl-table .case-states { align-items: flex-start; margin-inline: auto; width: max-content; }
-.csl-table th.csl-code-cell { width: 7.5rem; }
+.csl-table th.csl-code-cell { width: 9.25rem; }
 .csl-table .csl-responsible-column { width: 8rem; }
 .csl-table .csl-status-column { width: 9.5rem; }
 .csl-table .csl-resolution-column { width: 8rem; }
@@ -201,9 +201,10 @@
 /* Etiquetas de la bandeja con ancho fijo (el de la más larga posible), igual en cualquier página y con cualquier cantidad de filas:
    Categoría «Vulnerabilidad» con ícono, Estado «Efectuado parcialmente», Prioridad «Crítica». */
 .cj-pilot.csl-pilot .csl-table td .csl-category{width:122px;min-width:122px;justify-content:center}
-/* Los dos estados ocupan el ancho de su columna y su texto baja de línea: «Efectuado parcialmente / (con obs)», «Rechazado / sin sanción». */
+/* Los dos estados ocupan el ancho de su columna y su texto baja de línea: «Efectuado / (con obs)», «Rechazado / sin sanción».
+   El texto mide lo que su línea más larga (min-content), para que el punto quede junto a él también con dos líneas. */
 .cj-pilot.csl-pilot .csl-table td:is(.csl-status-column, .csl-resolution-column) .cj-badge{width:100%;min-width:0;justify-content:center;height:auto;min-height:var(--cj-badge-h);padding-block:var(--cj-space-2);white-space:normal;line-height:var(--cj-lh-snug);text-align:center}
-.cj-pilot.csl-pilot .csl-table td:is(.csl-status-column, .csl-resolution-column) .cj-badge__label{overflow:visible;text-overflow:clip;overflow-wrap:normal;word-break:normal}
+.cj-pilot.csl-pilot .csl-table td:is(.csl-status-column, .csl-resolution-column) .cj-badge__label{width:min-content;overflow:visible;text-overflow:clip;overflow-wrap:normal;word-break:normal}
 .cj-pilot.csl-pilot .csl-table td .csl-priority{display:inline-flex;width:56px;min-width:56px;justify-content:center}
 /* Reversión de VISINT: línea informativa del detalle de la tarjeta Pendientes VISINT. */
 .csl-pilot .csl-visint-reversal{flex-basis:100%;margin:var(--cj-space-2) 0 0;font-size:var(--cj-fs-sm);color:var(--cj-text-secondary)}

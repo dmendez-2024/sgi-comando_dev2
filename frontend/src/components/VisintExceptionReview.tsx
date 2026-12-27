@@ -6,37 +6,48 @@ import {api} from '../api';
 import {errorMessage} from '../lib/errors';
 import {QUICK_PHRASE_LABEL,QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
 import './VisintExceptionReview.css';
+import PorteDetail from './PorteDetail';
+import {visintReasonExplanation} from '../pages/visintReasonCodes';
 
 import {dateFormatter} from '../lib/format';
 
 /** Ejecución que VISINT evaluó como "no cumple" el umbral (GET /api/visint/exceptions). */
 export type VisintException={
-  reviewId:string;executionId:string;module:string;validationType:'SITE'|'FACE'|'CREDENTIAL';groupName:string|null;taskName:string|null;
+  reviewId:string;executionId:string;module:string;validationType:'SITE'|'FACE'|'CREDENTIAL'|'UNIFORM';groupName:string|null;taskName:string|null;
   employeeName:string|null;executedAt:string;reviewedAt:string;companyId:string;companyName:string|null;companyCode:string|null;
   clientName:string|null;city:string|null;pointName:string|null;postName:string|null;findings:string|null;reasonCode:string|null;
   matchScore:number|null;matchThreshold:number;simulated:boolean;status:string;
-  monitorDecision:'CONFIRMED'|'DISMISSED'|null;monitorComment:string|null;monitorBy:string|null;monitorAt:string|null;
+  monitorDecision:'CONFIRMED'|'DISMISSED'|null;monitorComment:string|null;monitorBy:string|null;monitorAt:string|null;monitorRole?:string|null;
   pointId:string;postId:string;employeeId:string;
   /** Bitácora: documentos rechazados del mismo registro del visitante (una sola excepción por ingreso). */
   documents?:string[];
   documentRefs?:{executionId:string;name:string}[];
   /** Patrulla: la ronda terminada y la última foto rechazada de cada hito, con su decisión. */
   patrol?:PatrolRound|null;
+  /** Relevo: todas sus fotos observadas (puesto, rostro, porte). Un solo caso y una sola decisión. */
+  relief?:ReliefObservation[]|null;
   /** Estado en el listado de la Consola: PENDING, APPROVED (aprobada), DISCARDED o CONFIRMED (ya tiene incidente). */
   consoleStatus?:'PENDING'|'APPROVED'|'DISCARDED'|'CONFIRMED';
   /** Observación que escribió el Agente en la app del Operador; se muestra en el detalle. */
-  agentObservation?:string|null;management?:string|null;
+  agentObservation?:string|null;observationReason?:string|null;management?:string|null;
   /** Estado de la sanción que salió del incidente emitido desde la excepción (sanction.status); null si no hay. */
   sanctionStatus?:string|null;
   /** Página de la Consola: incidente más reciente notificado desde la excepción (null si no tiene). */
   incident?:{id:string;code:string;status:string;sanction?:boolean|null}|null;
 };
+export type ReliefObservation={reviewId:string;executionId:string;validationType:VisintException['validationType'];name:string;reasonCode:string|null;
+  matchScore:number|null;matchThreshold:number;simulated:boolean;executedAt:string;reviewedAt:string;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
 export type RoundCheckpoint={reviewId:string;executionId:string;name:string;matchScore:number|null;matchThreshold:number|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
 export type PatrolRound={id:string;name:string;startedAt:string|null;finishedAt:string|null;checkpoints:RoundCheckpoint[];/** Hitos de la ronda marcados cumplidos. Sirve para distinguir Observada de Rechazada. */passedCheckpoints?:number};
 export type CheckpointDecision='CONFIRMED'|'DISMISSED';
 
 /** Título de la ronda en la bandeja: "Ronda X · 2 hitos no cumplen". */
 export const roundTitle=(round:PatrolRound)=>{const n=round.checkpoints.length;return `${round.name} · ${n} ${n===1?'hito no cumple':'hitos no cumplen'}`};
+/** Observaciones del relevo cuando hay más de una; con una sola, el caso se muestra como siempre. */
+export const reliefGroup=(x:VisintException)=>(x.relief?.length??0)>1?x.relief!:null;
+export const reliefGroupTitle=(items:ReliefObservation[])=>`Relevo con ${items.length} observaciones de VISINT`;
+/** Resultado en una frase: motivo y, si se compara con una referencia, la coincidencia. */
+export const observationText=(o:ReliefObservation)=>`${reasonLabel(o.reasonCode,o.validationType)}${o.validationType==='UNIFORM'?'':` · ${pct(o.matchScore)} de coincidencia (umbral ${pct(o.matchThreshold)})`}${o.simulated?' · VISINT simulado':''}`;
 /** Hitos que el monitorista confirmó como "no cumple" (los que van al incidente). */
 export const confirmedCheckpoints=(round:PatrolRound)=>round.checkpoints.filter(c=>c.monitorDecision==='CONFIRMED');
 
@@ -49,13 +60,13 @@ const fmt=(value:string|null)=>value?dateFormatter('es-EC',{day:'2-digit',month:
 /** Motivo de VISINT en palabras; el código queda en el resumen operativo. */
 /** Código sin el identificador de la foto de referencia (REFERENCE_NO_FACE:<id> → REFERENCE_NO_FACE). */
 const reasonCode=(code:string)=>code.includes(':')?code.slice(0,code.indexOf(':')).trim().toUpperCase():code.trim().toUpperCase();
-export const reasonLabel=(code:string|null,type?:VisintException['validationType'])=>code==null?'Sin dato':(type==='FACE'?{NO_REFERENCE_ABOVE_THRESHOLD:'El rostro no alcanza el umbral',FAIL_NO_MATCH:'El rostro no coincide con la foto del agente',NO_FACE:'No se detectó un rostro en la foto',MULTIPLE_FACES:'Hay más de un rostro en la foto',REFERENCE_NO_FACE:'La referencia no tiene rostro',REFERENCE_MULTIPLE_FACES:'La referencia tiene más de un rostro'} as Record<string,string>:type==='CREDENTIAL'?{NO_REFERENCE_ABOVE_THRESHOLD:'El documento no alcanza el umbral',FAIL_NO_MATCH:'No coincide con el modelo del documento'} as Record<string,string>:{} as Record<string,string>)[reasonCode(code)]??({
+export const reasonLabel=(code:string|null,type?:VisintException['validationType'])=>code==null?'Sin dato':type==='UNIFORM'?(reasonCode(code)==='HUMAN_REVIEW_REQUIRED'?'Porte para revisar':reasonCode(code)==='UNIFORM_NON_COMPLIANT'?'No cumple el porte':visintReasonExplanation(code,type)):(type==='FACE'?{NO_REFERENCE_ABOVE_THRESHOLD:'El rostro no alcanza el umbral',FAIL_NO_MATCH:'El rostro no coincide con la foto del agente',NO_FACE:'No se detectó un rostro en la foto',MULTIPLE_FACES:'Hay más de un rostro en la foto',REFERENCE_NO_FACE:'La referencia no tiene rostro',REFERENCE_MULTIPLE_FACES:'La referencia tiene más de un rostro'} as Record<string,string>:type==='CREDENTIAL'?{NO_REFERENCE_ABOVE_THRESHOLD:'El documento no alcanza el umbral',FAIL_NO_MATCH:'No coincide con el modelo del documento'} as Record<string,string>:{} as Record<string,string>)[reasonCode(code)]??({
   NO_REFERENCE_ABOVE_THRESHOLD:'Ninguna foto estándar alcanza el umbral',FAIL_NO_MATCH:'No coincide con la foto estándar',
   BLURRY:'Foto borrosa',TOO_DARK:'Foto demasiado oscura',TOO_BRIGHT:'Foto demasiado clara',LOW_RESOLUTION:'Resolución insuficiente',
   IMAGE_UNREADABLE:'La foto no se puede abrir',REFERENCE_UNREADABLE:'La referencia no se puede abrir',
   IN_PROGRESS:'VISINT todavía está procesando',QUEUE_TIMEOUT:'VISINT no respondió a tiempo',INTERNAL_ERROR:'Falla interna de VISINT',
 } as Record<string,string>)[reasonCode(code)]??'VISINT no informó un motivo reconocido';
-export const validationLabel=(value:VisintException['validationType'])=>value==='FACE'?'Rostro del agente':value==='CREDENTIAL'?'Credencial':'Foto del lugar vs. foto estándar';
+export const validationLabel=(value:VisintException['validationType'])=>value==='UNIFORM'?'Uniforme y presentación':value==='FACE'?'Rostro del agente':value==='CREDENTIAL'?'Credencial':'Foto del lugar vs. foto estándar';
 
 function Detail({icon,label,value}:{icon:ReactNode;label:string;value:string}){return <div><dt>{icon}{label}</dt><dd>{value}</dd></div>}
 
@@ -66,11 +77,29 @@ export function VisintResult({item}:{item:VisintException}){
     <dl className="csl-detail-list csl-view-details">
       <Detail icon={<ScanFace size={14}/>} label="Validación" value={validationLabel(item.validationType)}/>
       <Detail icon={<Hash size={14}/>} label="Motivo" value={`${reasonLabel(item.reasonCode,item.validationType)}${item.simulated?' (VISINT simulado)':''}`}/>
-      <Detail icon={<Gauge size={14}/>} label="Coincidencia" value={pct(item.matchScore)}/>
-      <Detail icon={<Target size={14}/>} label="Umbral exigido" value={pct(item.matchThreshold)}/>
+      {item.validationType!=='UNIFORM'&&<>
+        <Detail icon={<Gauge size={14}/>} label="Coincidencia" value={pct(item.matchScore)}/>
+        <Detail icon={<Target size={14}/>} label="Umbral exigido" value={pct(item.matchThreshold)}/>
+      </>}
       <Detail icon={<Clock3 size={14}/>} label="Ejecutado" value={fmt(item.executedAt)}/>
       <Detail icon={<CalendarDays size={14}/>} label="Evaluado" value={fmt(item.reviewedAt)}/>
     </dl>
+    {item.validationType==='UNIFORM'&&<PorteDetail executionId={item.executionId}/>}
+  </section>;
+}
+
+/** Relevo con varias observaciones: cada una con su resultado y sus fotos. La decisión es una sola, abajo. */
+export function ReliefObservations({items,renderEvidence}:{items:ReliefObservation[];renderEvidence:(executionId:string)=>ReactNode}){
+  return <section className="vis-round" aria-label="Observaciones de VISINT">
+    <div className="vis-round__head"><div><h4>Observaciones de VISINT</h4><p>Revise todas: la decisión es una sola para el relevo.</p></div></div>
+    <ol className="vis-round__list">
+      {items.map(o=><li key={o.reviewId} className="vis-round__item">
+        <div className="vis-round__row"><div className="vis-round__name"><strong>{o.name}</strong><span>{observationText(o)}</span></div>
+          {o.monitorDecision&&<span className={`vis-round__badge ${o.monitorDecision==='CONFIRMED'?'is-fail':'is-ok'}`}>{o.monitorDecision==='CONFIRMED'?'No cumple':'Sí cumple'}</span>}</div>
+        {o.validationType==='UNIFORM'&&<PorteDetail executionId={o.executionId}/>}
+        {renderEvidence(o.executionId)}
+      </li>)}
+    </ol>
   </section>;
 }
 
@@ -148,7 +177,7 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
       </div>
       :<label className="nov-modal-field"><h4 style={{margin:'0 0 8px',fontSize:15,fontWeight:700,color:'var(--cj-text)'}}>Gestión del monitorista</h4><span>Comentario de revisión</span>
         <div className={`nov-readonly-copy${item.monitorComment?'':' empty'}`}>{item.monitorComment||'Sin revisión registrada.'}</div></label>}
-    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: marque cada hito como «Cumple» o «No cumple», escriba el comentario y guarde la decisión de la ronda.':'Pendiente: marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).'}</span></div>}
+    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: marque cada hito como «Cumple» o «No cumple», escriba el comentario y guarde la decisión de la ronda.':reliefGroup(item)?`Pendiente: una sola decisión para las ${reliefGroup(item)!.length} observaciones. Marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).`:'Pendiente: marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).'}</span></div>}
     {item.monitorDecision==='CONFIRMED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>{round?`No cumple: la ronda tiene ${failing} ${failing===1?'hito que no cumple':'hitos que no cumplen'}`:'No cumple: acción correctiva registrada'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='DISMISSED'&&<div className="nov-publication discarded"><XCircle size={16}/><span>{round?'Sí cumple: la ronda cumple, alerta cerrada':'Sí cumple: alerta cerrada'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='CONFIRMED'&&(sanctionIncident

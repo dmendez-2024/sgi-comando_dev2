@@ -1,5 +1,6 @@
 import type {DashboardTimeSelection} from './lib/dashboardSelection';
 import type {HrReport,HrDetail} from './lib/humanResources';
+import type {FactorTableReport} from './lib/factorPersonnel';
 import {identClaims,identEnabled,identRoles,identToken,notifySessionEnded,renewIdentToken} from './security/identAuth';
 export type OperationalNotification={id:string;type:string;destination:'Consola'|'Consignas'|'Novedades'|'Comunicación';title:string;priority:string;status:string;companyId:string;companyName:string;clientName:string;pointName:string;postName:string;occurredAt:string};
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
@@ -98,11 +99,21 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
 /** Un paso de la trazabilidad de un caso de consigna (COM-03). origin: AUTOMATIC (sistema), AGENT (app del Operador) o MANUAL (usuario de Comando). */
-export type CaseEvent={at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL';
+export type CaseEvent={/** De quién es la falta del paso, si en el turno faltó más de un agente. */fault?:string|null;at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL';
   /** Resultado de VISINT: código del motivo y tipo de validación, para explicarlo en palabras. */
-  reasonCode?:string|null;validationType?:'SITE'|'FACE'|'CREDENTIAL'|null};
-export type PointDrawConfig={pointId:string;enabled:boolean;enabledAt:string|null;version:number;postIds:string[];updatedBy:string|null};
-export type PointDrawHistory={id:string;enabled:boolean;reason:string;postCount:number;changedBy:string;changedAt:string};
+  reasonCode?:string|null;validationType?:'SITE'|'FACE'|'CREDENTIAL'|'UNIFORM'|null};
+/** Turno vigente del puesto según SIC: Comercial. Dos puestos se intercambian solo si comparten el código. */
+export type DrawShift={code:string;name:string;dayMask:number};
+export type DrawGroupPost={postId:string;code:string;name:string;active:boolean;shifts:DrawShift[];compatible:boolean};
+export type DrawGroupPoint={pointId:string;code:string;name:string;city:string;current:boolean;posts:DrawGroupPost[]};
+/** Sorteo con nombre: puestos de uno o varios puntos del mismo cliente. nextDrawShiftAt = primer turno del próximo día que se sortea. */
+export type DrawGroup={id:string;name:string;enabled:boolean;enabledAt:string|null;clientId:string;clientName:string|null;companyId:string;version:number;createdAt:string;createdBy:string;updatedAt:string;updatedBy:string;pointCount:number;postCount:number;currentPointPostCount:number;nextDrawShiftAt:string|null;compatible:boolean;points:DrawGroupPoint[]};
+export type DrawGroupHistory={id:string;action:'CREATED'|'UPDATED'|'ENABLED'|'DISABLED'|'MIGRATED';reason:string|null;versionBefore:number|null;versionAfter:number|null;enabledBefore:boolean|null;enabledAfter:boolean;nameBefore:string|null;nameAfter:string;addedPosts:string[];removedPosts:string[];postCount:number;changedBy:string;changedAt:string};
+/** Puesto (y turno) que no se intercambió ese día. */
+export type DrawOmission={postId:string;post:string;point:string|null;shift:string|null;reason:string};
+export type DrawRun={id:string;day:string|null;status:'APPLIED'|'SKIPPED';reason:string|null;executedAt:string;firstShiftAt:string;slotCount:number;omitted:DrawOmission[]};
+export type EligibleDrawPost=Omit<DrawGroupPost,'compatible'>&{groupId:string|null;groupName:string|null;groupEnabled:boolean|null};
+export type EligibleDrawPoint={pointId:string;code:string;name:string;city:string;current:boolean;posts:EligibleDrawPost[]};
 /** Proyección a 56 días al guardar el Borrador: celdas asignadas o vaciadas, filas sin rotación y celdas que no se pudieron llenar. */
 export type AssignmentProjectionResult={from:string;to:string;rows:number;assigned:number;removed:number;failed:number;
   skipped:{row:string;reason:string}[];problems:{date:string;row:string;employeeName:string|null;message:string}[]};
@@ -110,12 +121,17 @@ export type AssignmentProjectionResult={from:string;to:string;rows:number;assign
 export type AssignmentHorizonPublishResult={from:string;to:string;projection:AssignmentProjectionResult;
   weeks:{weekStart:string;result:'PUBLISHED'|'UNCHANGED'|'ERROR';publicationVersion:number|null;requiredShifts:number;assignedShifts:number;error:string|null}[];
   problems:{date:string;row:string;employeeName:string|null;message:string}[]};
-export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;fromStartsAt:string|null;startsAt:string|null;endsAt:string|null;shiftName:string|null};
-export type PositionDraw={id:string;pointId:string;pointName?:string|null;relevoKey:string;status:'APPLIED'|'SKIPPED';reason:string|null;executedAt:string;relevoStartsAt:string;entries:PositionDrawEntry[]};
+export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;fromStartsAt:string|null;startsAt:string|null;endsAt:string|null;shiftName:string|null;fromPointName?:string|null;toPointName?:string|null};
+/** pointId es null cuando el sorteo abarca varios puntos; groupName es null en los sorteos anteriores a los grupos. */
+export type PositionDraw={id:string;pointId:string|null;groupId?:string|null;groupName?:string|null;pointName?:string|null;relevoKey:string;status:'APPLIED'|'SKIPPED';reason:string|null;executedAt:string;relevoStartsAt:string;entries:PositionDrawEntry[];omitted?:DrawOmission[]};
 export const api={
- pointDrawConfig:(pointId:string)=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`),
- savePointDrawConfig:(pointId:string,body:{enabled:boolean;postIds:string[];reason?:string})=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`,{method:'PUT',body:JSON.stringify(body)}),
- pointDrawHistory:(pointId:string)=>request<PointDrawHistory[]>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config/history`),
+ pointDrawGroups:(pointId:string)=>request<{canEdit:boolean;groups:DrawGroup[];withoutPosts:DrawGroup[]}>(`/api/position-draws/points/${encodeURIComponent(pointId)}/groups`),
+ eligibleDrawPosts:(pointId:string)=>request<EligibleDrawPoint[]>(`/api/position-draws/points/${encodeURIComponent(pointId)}/eligible-posts`),
+ createDrawGroup:(body:{contextPointId:string;name:string;postIds:string[]})=>request<DrawGroup>('/api/position-draws/groups',{method:'POST',body:JSON.stringify(body)}),
+ updateDrawGroup:(groupId:string,body:{contextPointId:string;expectedVersion:number;name:string;postIds:string[]})=>request<DrawGroup>(`/api/position-draws/groups/${encodeURIComponent(groupId)}`,{method:'PUT',body:JSON.stringify(body)}),
+ setDrawGroupEnabled:(groupId:string,body:{contextPointId:string;expectedVersion:number;enabled:boolean;reason:string})=>request<DrawGroup>(`/api/position-draws/groups/${encodeURIComponent(groupId)}/enabled`,{method:'PATCH',body:JSON.stringify(body)}),
+ drawGroupRuns:(groupId:string)=>request<DrawRun[]>(`/api/position-draws/groups/${encodeURIComponent(groupId)}/draws`),
+ drawGroupHistory:(groupId:string)=>request<DrawGroupHistory[]>(`/api/position-draws/groups/${encodeURIComponent(groupId)}/history`),
  positionDrawsByPlan:(planId:string)=>request<PositionDraw[]>(`/api/position-draws/plans/${encodeURIComponent(planId)}`),
  panicAlarms:(since:string)=>request<any[]>(`/api/v1/operator/panics?since=${encodeURIComponent(since)}`),
  monitorAlarmCoverage:()=>request<{onShift:boolean;nationwide:boolean}>('/api/v1/operator/panics/monitor-coverage'),
@@ -127,10 +143,10 @@ export const api={
  dashboardPendingCases:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications/pending'),
  markNotificationRead:(id:string)=>request<void>(`/api/notifications/${encodeURIComponent(id)}/read`,{method:'POST'}),
  operationalReport:(id:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(id)}`),
- operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;purpose?:string;label?:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),
+ operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;/** Con source MISSING: el archivo sí está en Comando, pero sin unir a su hito. */stored?:boolean;purpose?:string;label?:string;visintStatus?:string;matchScore?:number;matchThreshold?:number;monitorDecision?:string;/** Fotos de referencia de esta foto (ids de operationalEventReferences). */referenceIds?:string[]}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),
  operationalEventEvidenceImage:(eventId:string,photoId:string)=>binaryRequest(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/${encodeURIComponent(photoId)}/content`),
  /** Fotos guía del registro: estándar del puesto, hitos, campos o consigna, y plano ATS en patrullas. */
- operationalEventReferences:(eventId:string)=>request<{id:string;source:'STANDARD'|'ATS_PLAN';label:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references`),
+ operationalEventReferences:(eventId:string)=>request<{id:string;source:'STANDARD'|'EMPLOYEE_PHOTO';label:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references`),
  operationalEventReferenceImage:(eventId:string,imageId:string)=>binaryRequest(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references/${encodeURIComponent(imageId)}/content`),
  /** Página sin indicadores (metrics=false): la pantalla los pide aparte con operationalReportsMetrics. */
  operationalReportsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/operational-reports/page?${new URLSearchParams([...Object.entries(params).map(([k,v])=>[k,String(v)]),['metrics','false']])}`),
@@ -183,13 +199,15 @@ export const api={
  /** Incidente más reciente de cada excepción de VISINT pedida (solo las visibles, no todo el historial). */
  createIncident:(record:any)=>request<any>('/api/incidents',{method:'POST',body:JSON.stringify(record)}),
  updateIncident:(id:string,record:any)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(record)}),
- incidentEvidences:(id:string)=>request<{id:string;source:string}[]>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`),
+ incidentEvidences:(id:string)=>request<{id:string;source:string;section?:string}[]>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`),
  incidentEvidenceImage:(id:string,photoId:string)=>binaryRequest(`/api/v1/incidents/${encodeURIComponent(id)}/evidences/${encodeURIComponent(photoId)}/content`),
  uploadIncidentImage:(id:string,section:'description'|'resolution'|'sanction',clientEvidenceId:string,file:File)=>{const data=new FormData();data.append('section',section);data.append('clientEvidenceId',clientEvidenceId);data.append('file',file);return multipartRequest<any>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`,data)},
  operationCoverageOptions:(pointId:string,postId:string,shiftId?:string,employeeId?:string)=>request<any>(`/api/operation/points/${encodeURIComponent(pointId)}/coverage-options?postId=${encodeURIComponent(postId)}${shiftId?`&shiftId=${encodeURIComponent(shiftId)}`:''}${employeeId?`&employeeId=${encodeURIComponent(employeeId)}`:''}`),
  operationExecution:(id:string)=>request<any>(`/api/operation/executions/${encodeURIComponent(id)}`),
  operationEvidenceImage:(id:string)=>binaryRequest(`/api/operation/evidences/${encodeURIComponent(id)}/content`),
  operationStandardImage:(executionId:string,standardId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/standards/${encodeURIComponent(standardId)}`),
+ /** VISINT Porte: puntos revisados e incumplimientos (bloque "uniform" de VISINT). */
+ operationPorte:(executionId:string)=>request<any>(`/api/operation/executions/${encodeURIComponent(executionId)}/porte`),
  /** Rostro (VISINT FACE): foto del agente en DHO, consultada en vivo (no se guarda en Comando). */
  operationFaceReference:(executionId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/face-reference`),
  retryVisualReview:(id:string)=>request<any>(`/api/operation/visual-reviews/${encodeURIComponent(id)}/retry`,{method:'POST'}),
@@ -228,7 +246,7 @@ export const api={
  visintPendingPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/pending/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  /** checkpoints: ronda de patrulla, la decisión de cada hito pendiente; decision queda como resumen (no cumple si alguno no cumple). */
- decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string,checkpoints?:{reviewId:string;decision:'CONFIRMED'|'DISMISSED'}[])=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment,checkpoints})}),
+ decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string,checkpoints?:{reviewId:string;decision:'CONFIRMED'|'DISMISSED'}[],seen?:string[])=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment,checkpoints,seen})}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),
  /** URL de otros sistemas que se abren en otra pestaña (ExternalLinksResource). cccUrl null = no configurada. */
  externalLinks:()=>request<{cccUrl:string|null}>('/api/v1/config/external-links'),
@@ -424,6 +442,7 @@ export const api={
  dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardLateReliefHistogram:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/late-relief-histogram?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
   dashboardHumanFactor:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/human-factor?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+  dashboardHumanFactorTable:(companyId='')=>request<FactorTableReport>(`/api/dashboard/human-factor/table?${new URLSearchParams(companyId?{companyId}:{})}`),
   dashboardPersonnelRotation:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/personnel-rotation?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardSuitability:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardConsignmentCompliance:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/consignment-compliance?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),

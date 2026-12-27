@@ -211,26 +211,18 @@ public class ReportingSource {
     @SuppressWarnings("unchecked")
     private void fillKnown(ArrayNode cards,List<Shift> shifts,UUID company,ReportingPeriod period,Instant cutoff,String type) {
         List<UUID> ids=shifts.stream().map(Shift::id).toList();
-        // Snapshot raw assignment scores and relief identities; future reviews cannot rewrite this report.
-        List<Object[]> assignments=em.createNativeQuery("""
-            select a.id,pt.id,a.id_score,a.compatibility_index,po.tier,s.id
-            from operational_assignment a join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id
-            join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
-            join point pt on pt.id=po.point_id and pt.instance_country_id=po.instance_country_id
-            where a.instance_country_id=:tenant and a.shift_occurrence_id in (:ids) and a.status<>'REMOVED'
-            order by a.id
-            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",ids).getResultList();
-        Set<UUID> evaluatedId=new HashSet<>(),gapId=new HashSet<>(),evaluatedIc=new HashSet<>(),gapIc=new HashSet<>();
-        for(Object[] a:assignments){
-            UUID point=(UUID)a[1];
-            double minimum=switch(a[4]==null?"":a[4].toString().toUpperCase(Locale.ROOT)){case "IV"->9.5;case "III"->8.5;case "II"->7.5;default->6.5;};
-            if(a[2]!=null){evaluatedId.add(point);if(((Number)a[2]).doubleValue()<minimum)gapId.add(point);}
-            if(a[3]!=null){evaluatedIc.add(point);if(((Number)a[3]).doubleValue()<100)gapIc.add(point);}
-        }
-        ratio((ObjectNode)cards.get(1),gapId.size(),evaluatedId.size(),"/api/dashboard/suitability:idGapPct",assignments);
-        ratio((ObjectNode)cards.get(2),gapIc.size(),evaluatedIc.size(),"/api/dashboard/suitability:icGapPct",assignments);
+        // D02 (ID): misma población y regla que /api/dashboard/suitability (ver idCoverageRows).
+        List<Object[]> idRows=idCoverageRows(ids,cutoff);
+        Set<UUID> idPopulation=new HashSet<>(),idBelow=new HashSet<>();
+        for(Object[] r:idRows){UUID post=(UUID)r[0];idPopulation.add(post);if(Boolean.TRUE.equals(r[1]))idBelow.add(post);}
+        ratio((ObjectNode)cards.get(1),idBelow.size(),idPopulation.size(),"/api/dashboard/suitability:idGapPct",idRows);
+        // D03 (IC) y M03: misma población y regla que /api/dashboard/suitability (ver icCoverageRows). Unidad Puntos.
+        List<Object[]> icRows=icCoverageRows(ids,cutoff);
+        Set<UUID> icPopulation=new HashSet<>(),icBelow=new HashSet<>();
+        for(Object[] r:icRows){UUID point=(UUID)r[0];icPopulation.add(point);if(Boolean.TRUE.equals(r[1]))icBelow.add(point);}
+        ratio((ObjectNode)cards.get(2),icBelow.size(),icPopulation.size(),"/api/dashboard/suitability:icGapPct",icRows);
         fillLateReliefs((ObjectNode)cards.get(4),requiredReliefShiftIds(ids),cutoff,period);
-        fillCoverageCards(cards,shifts,cutoff,period);
+        fillCoverageCards(cards,company,shifts,cutoff,period);
         consignmentSource.fill((ObjectNode)cards.get(5),ids,cutoff);
         fillCriticalIncidents((ObjectNode)cards.get(6),company,period,type,cutoff);
         fillSupervision((ObjectNode)cards.get(7),company,period,type,cutoff);
@@ -316,6 +308,72 @@ public class ReportingSource {
      * "Asignación tardía" (el tercer corte que pide el encargo) no tiene todavía un umbral confirmado en el
      * documento, así que no se infiere: solo se separan las dos causas con una definición exacta.
      */
+    /**
+     * D02 (ID): una fila por turno requerido de la población evaluada, con el puesto y si algún agente que
+     * efectivamente cubrió el turno tenía un ID vigente al relevo menor al mínimo de su TIER (I 6,5; II 7,5; III 8,5;
+     * IV 9,5; sin TIER 6,5). Misma población y misma regla que /api/dashboard/suitability: el puesto sin relevo o sin ID
+     * no es incumplimiento y sigue en el denominador.
+     */
+    @SuppressWarnings("unchecked")
+    private List<Object[]> idCoverageRows(List<UUID> ids,Instant cutoff) {
+        if(ids.isEmpty())return List.of();
+        return em.createNativeQuery("""
+            select po.id,
+                exists (select 1 from relief_event r
+                    left join operational_assignment a on a.instance_country_id=s.instance_country_id and a.shift_occurrence_id=s.id
+                        and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
+                        and exists (select 1 from assignment_plan ap where ap.id=a.assignment_plan_id and ap.status in ('PUBLISHED','CLOSED'))
+                    where r.instance_country_id=s.instance_country_id and r.executed_at is not null
+                      and r.executed_at>=s.starts_at-interval '59 minutes' and r.executed_at<=:cutoff
+                      and r.incoming_employee_id is not null
+                      and (r.shift_occurrence_id=s.id or (r.shift_occurrence_id is null and r.post_id=s.post_id and r.planned_at=s.starts_at))
+                      and coalesce(r.incoming_id_score,a.id_score) < case upper(trim(coalesce(po.tier,'')))
+                          when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end) as below_minimum
+            from shift_occurrence s
+            join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
+            join point pt on pt.id=po.point_id and pt.instance_country_id=po.instance_country_id
+            join service sv on sv.id=pt.service_id and sv.instance_country_id=pt.instance_country_id
+            where s.instance_country_id=:tenant and s.id in (:ids) and s.required=true
+              and pt.status='ACTIVE' and pt.company_id is not null and pt.operational_assignment_status is distinct from 'PENDING'
+              and sv.commercial_status='ACTIVE' and po.commercial_status='ACTIVE'
+              and sv.config_status='CONFIGURED' and po.config_status='CONFIGURED'
+              and s.starts_at+interval '2 hours'<=:cutoff
+              and (pt.operational_transition_until is null or s.starts_at>=pt.operational_transition_until)
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",ids).setParameter("cutoff",cutoff)
+            .getResultList();
+    }
+
+    /**
+     * D03 y M03 (IC): una fila por turno requerido de la población evaluada, con el punto y si algún agente que
+     * efectivamente cubrió el turno tenía un IC vigente al relevo menor a 100. Sin IC guardado en el relevo cuenta
+     * como 0 (insuficiente). Misma población que /api/dashboard/suitability; unidad Puntos (Anexo B / NDO): un punto
+     * es incumplimiento si algún puesto suyo lo es.
+     */
+    @SuppressWarnings("unchecked")
+    List<Object[]> icCoverageRows(List<UUID> ids,Instant cutoff) {
+        if(ids.isEmpty())return List.of();
+        return em.createNativeQuery("""
+            select pt.id,
+                exists (select 1 from relief_event r
+                    where r.instance_country_id=s.instance_country_id and r.executed_at is not null
+                      and r.executed_at>=s.starts_at-interval '59 minutes' and r.executed_at<=:cutoff
+                      and r.incoming_employee_id is not null
+                      and (r.shift_occurrence_id=s.id or (r.shift_occurrence_id is null and r.post_id=s.post_id and r.planned_at=s.starts_at))
+                      and coalesce(r.incoming_compatibility_index,0)<100) as below_minimum
+            from shift_occurrence s
+            join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
+            join point pt on pt.id=po.point_id and pt.instance_country_id=po.instance_country_id
+            join service sv on sv.id=pt.service_id and sv.instance_country_id=pt.instance_country_id
+            where s.instance_country_id=:tenant and s.id in (:ids) and s.required=true
+              and pt.status='ACTIVE' and pt.company_id is not null and pt.operational_assignment_status is distinct from 'PENDING'
+              and sv.commercial_status='ACTIVE' and po.commercial_status='ACTIVE'
+              and sv.config_status='CONFIGURED' and po.config_status='CONFIGURED'
+              and s.starts_at+interval '2 hours'<=:cutoff
+              and (pt.operational_transition_until is null or s.starts_at>=pt.operational_transition_until)
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",ids).setParameter("cutoff",cutoff)
+            .getResultList();
+    }
+
     @SuppressWarnings("unchecked")
     private void fillLateReliefs(ObjectNode metric,List<UUID> requiredReliefShifts,Instant cutoff,ReportingPeriod period) {
         List<Object[]> rows=requiredReliefShifts.isEmpty()?List.of():em.createNativeQuery("""
@@ -504,7 +562,7 @@ public class ReportingSource {
         metric.set("evidence",mapper.valueToTree(selected));
     }
     @SuppressWarnings("unchecked")
-    private void fillCoverageCards(ArrayNode cards,List<Shift> shifts,Instant cutoff,ReportingPeriod period) {
+    private void fillCoverageCards(ArrayNode cards,UUID company,List<Shift> shifts,Instant cutoff,ReportingPeriod period) {
         List<UUID> ids=shifts.stream().map(Shift::id).toList();
         List<Object[]> rows=em.createNativeQuery("""
             select s.id,p.id,(s.starts_at at time zone 'America/Guayaquil')::date,
@@ -535,28 +593,74 @@ public class ReportingSource {
             .put("sourceId","/api/dashboard/operational-coverage:uncoveredPoints")
             .put("reason","Regla SGI de falta de evidencia de prestación; no acredita intervalos descubiertos de M01 ni ausencias laborales");
         coverage.set("evidence",mapper.valueToTree(rows));
-        fillAbsences((ObjectNode)cards.get(3),ids,cutoff,period);
+        fillAbsences((ObjectNode)cards.get(3),company,ids,cutoff,period);
     }
+    /** Faltos (personas-turno con ausencia efectiva confirmada) y agentes-turno programados, con la regla de /api/dashboard/confirmed-absences. */
+    record AbsenceCounts(long absences, long agentTurns) {}
+
     /**
-     * D04/M04 comparten la misma fuente real: reporting_coverage_event.absence_confirmed (ausencia por agente-turno
-     * original; un reemplazo posterior no la borra). Sin filas para estos turnos no hay evidencia de que el hecho
-     * ya se haya conciliado para este período, así que el valor queda ND en vez de inferir un cero (§13).
+     * Regla de /api/dashboard/confirmed-absences (D04 y M04): faltos = personas-turno distintas con incidente de Consola
+     * FINALIZADO en modo EFECTIVO; denominador = agentes-turno asignados en planes publicados o cerrados, más esas ausencias,
+     * de turnos requeridos ya iniciados al corte. Un turno sin agentes programados no tiene denominador (N/A).
      */
     @SuppressWarnings("unchecked")
-    private void fillAbsences(ObjectNode metric,List<UUID> ids,Instant cutoff,ReportingPeriod period) {
-        if(ids.isEmpty())return;
-        List<Object[]> rows=em.createNativeQuery("""
-            select id,shift_occurrence_id,assignment_id,absence_confirmed,absence_confirmed_at,replacement_relief_event_id
-            from reporting_coverage_event where instance_country_id=:tenant and shift_occurrence_id in (:ids) and created_at<=:cutoff
-            order by id
-            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",ids).setParameter("cutoff",cutoff).getResultList();
-        if(rows.isEmpty())return;
-        long absences=rows.stream().filter(r->Boolean.TRUE.equals(r[3])&&!instant(r[4]).isAfter(cutoff)).count();
-        metric.put("value",absences).put("numerator",absences).put("denominator",ids.size())
-            .put("meanPerShift",absences/("WEEK".equals(period.type())?7d:1d))
-            .put("sourceId","reporting_coverage_event")
-            .put("reason","Ausencias confirmadas por agente-turno original; un relevo posterior no borra la ausencia");
-        metric.set("evidence",mapper.valueToTree(rows));
+    AbsenceCounts confirmedAbsences(UUID company,List<UUID> ids,Instant cutoff) {
+        if(ids.isEmpty())return new AbsenceCounts(0,0);
+        Object[] counts=(Object[])em.createNativeQuery("""
+            with assigned_agent_turns as (
+                select sh.id as shift_id,a.employee_id as employee_id
+                from operational_assignment a
+                join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
+                  and ap.status in ('PUBLISHED','CLOSED')
+                join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
+                join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+                join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id and p.status='ACTIVE'
+                where a.instance_country_id=:tenant and p.company_id=:company
+                  and a.status<>'REMOVED' and a.employee_id is not null and sh.required=true
+                  and sh.id in (:ids) and sh.starts_at<=:cutoff
+                union
+                select sh.id as shift_id,a.actual_employee_id as employee_id
+                from operational_assignment a
+                join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
+                  and ap.status in ('PUBLISHED','CLOSED')
+                join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
+                join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+                join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id and p.status='ACTIVE'
+                where a.instance_country_id=:tenant and p.company_id=:company
+                  and a.status<>'REMOVED' and a.actual_employee_id is not null and sh.required=true
+                  and sh.id in (:ids) and sh.starts_at<=:cutoff
+            ), console_absence_turns as (
+                select distinct sh.id as shift_id,person.employee_id::uuid as employee_id
+                from incident_notification n
+                join point p on p.id=n.point_id and p.instance_country_id=n.instance_country_id
+                join shift_occurrence sh on sh.id=(n.payload_json::jsonb->>'targetShiftId')::uuid
+                  and sh.instance_country_id=n.instance_country_id and sh.post_id=n.post_id
+                cross join lateral jsonb_array_elements_text(
+                  coalesce(n.payload_json::jsonb->'collaboratorIds','[]'::jsonb)
+                ) as person(employee_id)
+                where n.instance_country_id=:tenant and n.company_id=:company
+                  and n.status='FINALIZED' and n.payload_json::jsonb->>'absenceMode'='EFFECTIVE'
+                  and sh.required=true and sh.id in (:ids) and sh.starts_at<=:cutoff
+            ), all_agent_turns as (
+                select shift_id,employee_id from assigned_agent_turns
+                union
+                select shift_id,employee_id from console_absence_turns
+            )
+            select (select count(*) from console_absence_turns),
+                   (select count(*) from all_agent_turns)
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("company",company)
+            .setParameter("ids",ids).setParameter("cutoff",cutoff).getSingleResult();
+        return new AbsenceCounts(((Number)counts[0]).longValue(),((Number)counts[1]).longValue());
+    }
+
+    /** D04 (Faltos registrados): misma regla que la tarjeta del dashboard; un turno sin agentes programados queda N/A. */
+    private void fillAbsences(ObjectNode metric,UUID company,List<UUID> ids,Instant cutoff,ReportingPeriod period) {
+        AbsenceCounts c=confirmedAbsences(company,ids,cutoff);
+        if(c.agentTurns()==0){metric.put("reason","N/A: sin agentes-turno programados en el período");return;}
+        metric.put("value",c.absences()).put("numerator",c.absences()).put("denominator",c.agentTurns())
+            .put("meanPerShift",c.absences()/("WEEK".equals(period.type())?7d:1d))
+            .put("sourceId","/api/dashboard/confirmed-absences")
+            .put("reason","Regla de /api/dashboard/confirmed-absences: faltos = personas-turno con ausencia efectiva confirmada en Consola; denominador = agentes-turno programados de turnos iniciados");
     }
     private void ratio(ObjectNode metric,int x,int d,String source,List<Object[]> evidence) {
         Double value=ReportingMath.percent((double)x,(double)d);

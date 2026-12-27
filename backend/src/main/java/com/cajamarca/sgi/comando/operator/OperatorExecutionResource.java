@@ -43,9 +43,9 @@ public class OperatorExecutionResource {
         ctx.employee();
         if (patrolRunId == null && groupId == null) throw new BadRequestException("patrolRunId o groupId es obligatorio");
         String by = patrolRunId != null ? "patrolExecutionId" : "groupId";
-        // El rostro del relevo (VISINT FACE) solo se informa en Comando: no se muestra al agente.
-        return TaskExecution.<TaskExecution>find("instanceCountryId=?1 and " + by + "=?2 and username=?3 and executionType<>?4 order by executedAt, captureNo",
-            tenant.instanceCountryId(), patrolRunId != null ? patrolRunId : groupId, ctx.username(), ReliefFaceReviews.TYPE).list().stream().map(this::result)
+        // El rostro y el porte del relevo solo se informan en Comando: no se muestran al agente.
+        return TaskExecution.<TaskExecution>find("instanceCountryId=?1 and " + by + "=?2 and username=?3 and executionType<>?4 and executionType<>?5 order by executedAt, captureNo",
+            tenant.instanceCountryId(), patrolRunId != null ? patrolRunId : groupId, ctx.username(), ReliefFaceReviews.TYPE, ReliefUniformReviews.TYPE).list().stream().map(this::result)
             .sorted(Comparator.comparing((ExecutionResult r) -> r.station() == null ? "" : r.station())).toList();
     }
 

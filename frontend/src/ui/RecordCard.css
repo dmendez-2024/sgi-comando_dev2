@@ -1,0 +1,25 @@
+/* Secciones del detalle en tarjetas, con el estilo de Consignas (RecordCard.tsx): Bitácora y Consola. */
+.cj-pilot .cj-side-panel .cj-record-card { display: flex; flex-direction: column; gap: var(--cj-space-5); min-width: 0; margin: 0; padding: var(--cj-space-5) var(--cj-space-6); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
+.cj-pilot .cj-record-card h4 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-record-card__events { margin: 0; padding: 0; list-style: none; }
+
+/* Una sección que ya traía su propio marco o separador lo pierde: el marco es la tarjeta. */
+.cj-pilot .cj-side-panel .cj-record-card > section { display: flex; flex-direction: column; gap: var(--cj-space-5); margin: 0; padding: 0; border: 0; }
+
+/* Sin columnas de foto, el evento ocupa todo el ancho. Con un solo evento no hay línea que unir. */
+.cj-pilot .cj-patrol-log__row--plain { grid-template-columns: var(--cj-icon-md) minmax(0, 1fr); }
+.cj-pilot .cj-patrol-log__row--first.cj-patrol-log__row--last .cj-patrol-log__rail::before { content: none; }
+.cj-pilot .cj-patrol-log__time--wrap { max-width: 100%; border-radius: var(--cj-radius-md); white-space: normal; overflow-wrap: anywhere; }
+
+/* Segunda línea del título en la tarjeta de cabecera (de dónde viene el caso). */
+.cj-pilot .cj-record-card-note { display: block; margin-top: var(--cj-space-2); color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-regular); }
+
+/* El detalle ya separa sus tarjetas: las que traían margen propio (Reincidencias) quedan a la misma distancia. */
+.cj-pilot .cj-side-panel .cj-record-cards > * { margin-block: 0; }
+
+/* Nombre y valor de cada dato, con el estilo de la tarjeta de cabecera (RecordCardFields). */
+.cj-pilot .cj-record-card__fields { display: flex; flex-direction: column; margin: 0; }
+.cj-pilot .cj-record-card__fields > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--cj-space-5); padding-block: var(--cj-space-4); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-record-card__fields > div + div { border-top: var(--cj-border-width) solid var(--cj-border-subtle); }
+.cj-pilot .cj-record-card__fields dt { color: var(--cj-text-secondary); overflow-wrap: anywhere; }
+.cj-pilot .cj-record-card__fields dd { margin: 0; color: var(--cj-text); font-weight: var(--cj-fw-semibold); overflow-wrap: anywhere; }

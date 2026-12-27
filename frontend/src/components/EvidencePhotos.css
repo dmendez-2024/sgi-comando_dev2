@@ -1,0 +1,20 @@
+/*
+ * Filas de fotos de cualquier tarjeta del detalle (EvidencePhotos.tsx), con el trazado del «Registro de ejecución» de una
+ * patrulla: qué es la foto · Evidencia · Referencia. Sin línea de tiempo; la foto mide lo mismo haya o no referencia.
+ */
+.cj-pilot .cj-patrol-log__row--pair:is(.cj-patrol-log__columns, .cj-patrol-log__row) { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); }
+.cj-pilot .cj-patrol-log__row--single:is(.cj-patrol-log__columns, .cj-patrol-log__row) { grid-template-columns: minmax(0, 2.5fr) minmax(0, 1fr); }
+.cj-pilot .cj-patrol-log__columns:is(.cj-patrol-log__row--pair, .cj-patrol-log__row--single) span:nth-child(n + 2) { text-align: center; }
+.cj-pilot .cj-photo-group__list { margin: 0; padding: 0; list-style: none; }
+
+/* Grupos con nombre: «Ingreso» y «Salida» de Bitácora, y las referencias que no corresponden a una foto. */
+.cj-pilot .cj-photo-group__title { margin: 0; padding: var(--cj-space-3) var(--cj-space-4) 0; color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
+.cj-pilot .cj-photo-group__title span { color: var(--cj-text-secondary); font-weight: var(--cj-fw-regular); }
+
+/* La foto se esperaba y no está («No llegó a Comando»). */
+.cj-pilot .cj-patrol-log__photo--empty.cj-patrol-log__photo--warning { border-color: var(--cj-warning-border); background: var(--cj-warning-soft); color: var(--cj-warning-text); }
+/* Material con novedad (relevo). */
+.cj-pilot .cj-patrol-log__visint--warning { background: var(--cj-warning-soft); color: var(--cj-warning-text); }
+
+/* Rostros, uniformes y documentos se ven completos, sin recortes: suelen ser fotos verticales. */
+.cj-pilot .cj-photo-group .cj-patrol-log__photo img { object-fit: contain; }

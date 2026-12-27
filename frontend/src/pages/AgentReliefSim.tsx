@@ -5,7 +5,7 @@ import {api,ApiError} from '../api';
 /** Contexto del relevo que entrega /operator/runtime?assignmentId (relief). */
 export type ReliefContext={assignmentId:string;shiftOccurrenceId:string;postId:string;postName:string;incomingEmployeeId:string;incomingEmployeeName?:string;
  configurationVersion:string;reliefAlreadyRegistered:boolean;reliefId?:string;reliefReceivedAt?:string;stationPhotos:string[];
- consignments:{consignmentId:string;version:string;code?:string;title?:string;instruction?:string}[];stationVisint:{enabled:boolean;standardImageIds:string[]};
+ consignments:{consignmentId:string;version:string;code?:string;title?:string;instruction?:string}[];porteVisint?:{enabled:boolean};stationVisint:{enabled:boolean;standardImageIds:string[]};
  postLocation?:{latitude:number;longitude:number;radiusM:number}};
 type StationResult={eventId:string;station:string|null;outcome:'NOT_REQUIRED'|'PENDING'|'VALIDATED'|'NOT_VALIDATED'|'TECHNICAL_ERROR';message:string};
 type Shot={file:File;url:string};
@@ -43,13 +43,14 @@ export default function AgentReliefSim({ctx,employeeId,instanceCountryId,deviceI
   setShots(old=>{if(old[purpose])URL.revokeObjectURL(old[purpose].url);return {...old,[purpose]:{file:f,url:URL.createObjectURL(f)}}});
  };
  const toggleRead=(id:string)=>setRead(old=>{const n=new Set(old);if(n.has(id))n.delete(id);else n.add(id);return n});
- const complete=!!shots.entrant&&STATIONS.every(s=>shots[s])&&ctx.consignments.every(c=>read.has(c.consignmentId));
+ const porte=!!ctx.porteVisint?.enabled;
+ const complete=!!shots.entrant&&(!porte||!!shots.side)&&STATIONS.every(s=>shots[s])&&ctx.consignments.every(c=>read.has(c.consignmentId));
  const send=async()=>{
   if(!complete)return;const event=crypto.randomUUID();
   try{
    const evidence:{purpose:string;evidenceId:string}[]=[];
    // La foto del agente entrante cubre rostro y cuerpo completo; luego las 3 del puesto.
-   const uploads:[string,File][]=[['entrant_face',shots.entrant.file],['entrant_full',shots.entrant.file],...STATIONS.map(s=>[s,shots[s].file] as [string,File])];
+   const uploads:[string,File][]=[['entrant_face',shots.entrant.file],['entrant_full',shots.entrant.file],...(porte?[['entrant_side',shots.side.file] as [string,File]]:[]),...STATIONS.map(s=>[s,shots[s].file] as [string,File])];
    for(let i=0;i<uploads.length;i++){
     setSending(`Subiendo fotos ${i+1} de ${uploads.length}…`);
     const r=await api.uploadReliefEvidence(event,uploads[i][0],ctx.assignmentId,uploads[i][1]);evidence.push({purpose:uploads[i][0],evidenceId:r.evidenceId});
@@ -102,7 +103,8 @@ export default function AgentReliefSim({ctx,employeeId,instanceCountryId,deviceI
    {problem&&<p className="agent-sim-note bad">{problem}</p>}
    {!received&&<>
     <div className="agent-sim-section"><span className="agent-sim-label">Agente entrante <small>{shots.entrant?1:0} de 1</small></span>
-     {slot('entrant','Tú al ingresar','Rostro y uniforme completo')}</div>
+     {slot('entrant','Tú al ingresar','Rostro y uniforme completo')}
+     {porte&&slot('side','Tú de perfil','De costado, cuerpo completo y brazos a los lados')}</div>
     <div className="agent-sim-section"><span className="agent-sim-label">Fotos del puesto <small>{STATIONS.filter(s=>shots[s]).length} de 3</small></span>
      {STATIONS.map((s,i)=>slot(s,`F${i+1} · ${ctx.stationPhotos[i]}`,ctx.stationVisint.enabled?'Izquierda: así debe verse · derecha: tu foto':'Tu foto',ctx.stationVisint.enabled?guides[i]??'':undefined))}</div>
     <div className="agent-sim-section"><span className="agent-sim-label">Consignas vigentes <small>{read.size} de {ctx.consignments.length}</small></span>
