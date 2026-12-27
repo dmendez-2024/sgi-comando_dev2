@@ -1,36 +1,44 @@
+import type {Tone} from '../../../ui/statusCatalog';
 import {toGuayaquilDateKey} from '../../../lib/format';
-import {formatDate} from './dates';
+import {dayName,formatDate,time} from './dates';
 
 export type WorkedShift={postCode:string;postName:string;shiftName:string;startsAt:string|null;assignmentStatus:string};
-export type WorkedShiftGroup={postCode:string;postName:string;shiftName:string;count:number;dates:string;status:string};
+export type WorkedDay={date:string;hour:string;status:string;tone:Tone};
+export type WorkedShiftGroup={key:string;postCode:string;postName:string;shiftName:string;dates:string;days:WorkedDay[]};
 
-const STATUS_LABEL=new Map([['PUBLISHED','Publicado'],['REASSIGNED','Reasignado'],['POST_PUBLISH_ASSIGNED','Asignado después de publicar'],['DRAFT','Borrador']]);
+const STATUS=new Map<string,{label:string;tone:Tone}>([
+  ['PUBLISHED',{label:'Publicado',tone:'success'}],
+  ['REASSIGNED',{label:'Reasignado',tone:'info'}],
+  ['POST_PUBLISH_ASSIGNED',{label:'Asignado después de publicar',tone:'accent'}],
+  ['DRAFT',{label:'Borrador',tone:'neutral'}],
+]);
+/** Un código que la pantalla no conoce no se muestra tal cual: saldría en inglés. */
+const UNKNOWN={label:'Sin estado',tone:'neutral' as Tone};
+
+const dayKey=(s:WorkedShift)=>s.startsAt?toGuayaquilDateKey(new Date(s.startsAt)):'';
 
 /** «10 dic – 18 dic» en hora de Ecuador, o una sola fecha si todos los turnos son del mismo día. */
 function dateRange(shifts:WorkedShift[]):string{
-  const days=shifts.flatMap(s=>s.startsAt?[toGuayaquilDateKey(new Date(s.startsAt))]:[]).sort();
+  const days=shifts.map(dayKey).filter(Boolean).sort();
   if(!days.length)return '—';
   const first=days[0],last=days[days.length-1];
   return first===last?formatDate(first):`${formatDate(first)} – ${formatDate(last)}`;
 }
 
-/** Un solo estado: su nombre. Varios: cada uno con su cantidad, del más frecuente al menos frecuente. */
-function statusSummary(shifts:WorkedShift[]):string{
-  const counts=new Map<string,number>();
-  for(const s of shifts){const label=STATUS_LABEL.get(s.assignmentStatus)??'Sin estado';counts.set(label,(counts.get(label)??0)+1)}
-  if(counts.size===1)return [...counts.keys()][0];
-  return [...counts].sort((a,b)=>b[1]-a[1]).map(([label,n])=>`${label} (${n})`).join(' · ');
+function workedDay(s:WorkedShift):WorkedDay{
+  const day=dayKey(s),{label,tone}=STATUS.get(s.assignmentStatus)??UNKNOWN;
+  return{date:day?`${dayName(day)} ${formatDate(day)}`:'—',hour:s.startsAt?time(s.startsAt):'—',status:label,tone};
 }
 
-/** Turnos trabajados de la ficha del agente: una fila por Puesto y Turno, primero la del turno más reciente. */
+/** Turnos trabajados de la ficha del agente, por Puesto y Turno: primero el grupo del turno más reciente y, dentro, el día más reciente. */
 export function groupWorkedShifts(shifts:WorkedShift[]):WorkedShiftGroup[]{
-  const time=(s:WorkedShift)=>s.startsAt?Date.parse(s.startsAt):0;
+  const at=(s:WorkedShift)=>s.startsAt?Date.parse(s.startsAt):0;
   const groups=new Map<string,WorkedShift[]>();
-  for(const s of [...shifts].sort((a,b)=>time(b)-time(a))){
+  for(const s of [...shifts].sort((a,b)=>at(b)-at(a))){
     const key=JSON.stringify([s.postCode,s.postName,s.shiftName]);
     const group=groups.get(key);
     if(group)group.push(s);else groups.set(key,[s]);
   }
-  return [...groups.values()].map(group=>({postCode:group[0].postCode,postName:group[0].postName,shiftName:group[0].shiftName,
-    count:group.length,dates:dateRange(group),status:statusSummary(group)}));
+  return [...groups].map(([key,group])=>({key,postCode:group[0].postCode,postName:group[0].postName,shiftName:group[0].shiftName,
+    dates:dateRange(group),days:group.map(workedDay)}));
 }

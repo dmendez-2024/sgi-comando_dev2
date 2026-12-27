@@ -1,12 +1,11 @@
-import DataTable from '../../../ui/DataTable';
 import {DialogSurface} from '../../../ui/DialogSurface';
 import {ArrowRightLeft,CheckCircle2,Clock3,History,MapPinned,ShieldCheck,X,XCircle} from 'lucide-react';
 import {ROLE_LABEL,WEEKLY_REFERENCE_HOURS} from '../constants';
 import {formatTenure} from '../lib/dates';
 import {formatIdOutOf100} from '../lib/rules';
-import {groupWorkedShifts,type WorkedShiftGroup} from '../lib/workedShifts';
 import EmployeeAvatar from '../components/EmployeeAvatar';
 import IdTrend from '../components/IdTrend';
+import WorkedShifts from '../components/WorkedShifts';
 import PathArrow from '../../../ui/PathArrow';
 import {formatSkillPh,skillSourceText} from '../../../lib/format';
 
@@ -40,16 +39,7 @@ export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedH
     <div className="employee-stats-row"><div><MapPinned size={18}/><strong>{formatTenure(e.employmentStartDate)}</strong><span>Antigüedad</span></div><div><ShieldCheck size={18}/><strong>{e.companyName??'—'}</strong><span>Compañía primaria</span></div><div><Clock3 size={18}/><strong>{e.preferredShift??'—'}</strong><span>Turno preferido</span></div></div>
     <div className="employee-modal-grid"><section><h3>Evolución del ID (/100)</h3><IdTrend points={e.idTrend}/></section><section><h3>Habilidades (0–5)</h3><p>{skillSourceText(e.skillsSource)}</p>{habilidades.length?<div className="skills-grid">{habilidades.map((s:any)=><div key={s.code}><span>{s.label}</span><b>{formatSkillPh(s.level)}</b><i><u style={{width:`${Math.min(100,Number(s.level)*20)}%`}}/></i></div>)}</div>:<p>Ninguna habilidad con puntaje mayor a 0.</p>}</section></div>
     <div className="employee-detail-panels"><section><h3>Cursos realizados</h3><p>Sin cursos registrados.</p></section><section><h3>Insignias</h3><p>Sin insignias registradas.</p></section><section><h3>Condecoraciones</h3><p>Sin condecoraciones registradas.</p></section><section><h3>Comentarios del supervisor</h3><p>Sin comentarios registrados.</p></section></div>
-    <section className="recent-assignments"><h3>Puntos / Puestos donde ha trabajado</h3><DataTable<WorkedShiftGroup> caption="Puntos y puestos donde ha trabajado"
-      rows={groupWorkedShifts(e.recentAssignments)} getRowId={(_, index) => index}
-      emptyMessage="Sin asignaciones recientes."
-      columns={[
-        {id: "post", header: "Puesto", cell: a => <><b>{a.postCode}</b> · {a.postName}</>},
-        {id: "shift", header: "Turno", cell: a => a.shiftName},
-        {id: "count", header: "Turnos", align: "end", cell: a => a.count},
-        {id: "dates", header: "Fechas", cell: a => a.dates},
-        {id: "status", header: "Estado", cell: a => a.status}
-      ]}/></section>
+    <section className="recent-assignments"><h3>Puntos / Puestos donde ha trabajado</h3><WorkedShifts shifts={e.recentAssignments}/></section>
     <div className="employee-availability"><strong>Disponibilidad actual</strong><span>{t?'Transferencia en proceso':`${Math.max(0,WEEKLY_REFERENCE_HOURS-assignedHours)} h libres / ${WEEKLY_REFERENCE_HOURS} h`}</span></div>
   </DialogSurface></div>;
 }
