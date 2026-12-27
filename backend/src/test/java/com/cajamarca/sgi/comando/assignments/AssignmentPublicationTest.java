@@ -206,6 +206,58 @@ class AssignmentPublicationTest {
         given().auth().preemptive().basic(reader,"PublicationTest!2026").get(base+"/publications").then().statusCode(200)
             .body("[0].active",equalTo(true)).body("[0].publishedBy",equalTo(publisher)).body("[0].modifiedBy",equalTo(editor)).body("[1].active",equalTo(false));
     }
+    /** Ana descarta (o publica) el Borrador y Pedro, con la pantalla sin actualizar, sigue editando: nada llega a lo publicado sin pulsar Publicar. */
+    @Test void aChangeFromAScreenWhoseDraftWasClosedIsRejectedInsteadOfPublished() {
+        String ana="pv-ana-"+UUID.randomUUID().toString().substring(0,8),pedro="pv-pedro-"+UUID.randomUUID().toString().substring(0,8),password="PublicationTest!2026";
+        Fixture f=io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(()->{Fixture created=fixture();user(ana,"COORDINADOR_COMPANIA",created.company.id);user(pedro,"COORDINADOR_COMPANIA",created.company.id);return created;});
+        String base="/api/assignments/plans/"+f.plan.id;
+        Map<String,Object> change=Map.of("planId",f.plan.id,"shiftOccurrenceId",f.tomorrow.id,"employeeId",f.second.employeeId,"draft",true);
+        for(String close:List.of("discard","publish")){
+            given().auth().preemptive().basic(ana,password).post(base+"/revision").then().statusCode(200).body("status",equalTo("DRAFT"));
+            if("discard".equals(close))given().auth().preemptive().basic(ana,password).delete(base+"/revision").then().statusCode(200).body("status",equalTo("PUBLISHED"));
+            else given().auth().preemptive().basic(ana,password).post(base+"/publish").then().statusCode(200);
+            long version=version(f),events=events(f);
+            given().auth().preemptive().basic(pedro,password).contentType("application/json").body(change).post("/api/assignments/assign")
+                .then().statusCode(409).body("problems[0].code",equalTo("REVISION_CERRADA")).body("problems[0].message",containsString("Preparar Borrador"));
+            given().auth().preemptive().basic(pedro,password).contentType("application/json").body(Map.of("operations",List.of(Map.of("planId",f.plan.id,"shiftOccurrenceId",f.tomorrow.id,"employeeId",f.second.employeeId),
+                    Map.of("planId",f.plan.id,"shiftOccurrenceId",f.dayAfter.id,"assignmentId",f.activeDayAfter.id)))).post("/api/assignments/batch")
+                .then().statusCode(200).body("results.ok",contains(false,false)).body("results.error.problems.code.flatten()",contains("REVISION_CERRADA","REVISION_CERRADA"));
+            given().auth().preemptive().basic(pedro,password).delete("/api/assignments/"+f.activeTomorrow.id).then().statusCode(409).body("problems[0].code",equalTo("REVISION_CERRADA"));
+            assertEquals(version,version(f),"No se publicó otra versión tras "+close);assertEquals(events,events(f),"No quedó ningún cambio registrado tras "+close);
+        }
+        // Con el Borrador abierto otra vez, el mismo cambio queda en él; y desde una pantalla que muestra lo publicado se sigue aplicando directo.
+        given().auth().preemptive().basic(ana,password).post(base+"/revision").then().statusCode(200);
+        given().auth().preemptive().basic(pedro,password).contentType("application/json").body(change).post("/api/assignments/assign").then().statusCode(200).body("status",equalTo("DRAFT"));
+        given().auth().preemptive().basic(ana,password).delete(base+"/revision").then().statusCode(200);
+        Map<String,Object> direct=new HashMap<>(change);direct.put("draft",false);
+        given().auth().preemptive().basic(pedro,password).contentType("application/json").body(direct).post("/api/assignments/assign").then().statusCode(200).body("status",equalTo("REASSIGNED"));
+    }
+    /** «Guardar borrador» repite el ciclo celda por celda: si otra persona publica la semana en ese momento, la celda va a un Borrador y no a lo publicado. */
+    @Test void aProjectedCellThatWaitsForAPublicationGoesToADraftInsteadOfTheLiveWeek() throws Exception {
+        Fixture f=io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(()->{Fixture created=fixture();created.plan.status="DRAFT";return created;});
+        var locked=new java.util.concurrent.CountDownLatch(1);var threads=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try{
+            var publishing=threads.submit(()->io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(()->{
+                em.createNativeQuery("select id from assignment_plan where id=:id for update").setParameter("id",f.plan.id).getResultList();
+                locked.countDown();
+                try{Thread.sleep(1000);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+                em.createNativeQuery("update assignment_plan set status='PUBLISHED' where id=:id").setParameter("id",f.plan.id).executeUpdate();
+            }));
+            assertTrue(locked.await(20,java.util.concurrent.TimeUnit.SECONDS));
+            var op=new CycleProjection.Op("fila",f.tomorrow.localDate,f.tomorrow.id,CycleProjection.Action.ASSIGN,f.second.employeeId,f.first.employeeId);
+            var projected=threads.submit(()->io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(()->{
+                try(var response=resource(f,"pedro",true).projectionAssign(f.plan.id,op,"pedro")){return response.getStatus();}
+            }));
+            publishing.get(30,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(200,projected.get(30,java.util.concurrent.TimeUnit.SECONDS));
+        }finally{threads.shutdownNow();}
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(()->{
+            assertNotNull(publications.openRevision(f.plan.id),"El cambio quedó en un Borrador");
+            assertEquals(f.first.employeeId,OperationalAssignmentEntity.<OperationalAssignmentEntity>findById(f.activeTomorrow.id).employeeId,"Lo publicado no cambió");
+        });
+    }
+    private long version(Fixture f){return io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(()->(long)AssignmentPlanEntity.<AssignmentPlanEntity>findById(f.plan.id).publicationVersion);}
+    private long events(Fixture f){return io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(()->AssignmentEventEntity.count("assignmentPlanId=?1",f.plan.id));}
     @Test void aWeekLockedByAnotherOperationAnswers409InsteadOfWaiting() throws Exception {
         String coordinator="pv-lock-"+UUID.randomUUID().toString().substring(0,8);
         Fixture f=io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(()->{Fixture created=fixture();user(coordinator,"COORDINADOR_COMPANIA",created.company.id);return created;});

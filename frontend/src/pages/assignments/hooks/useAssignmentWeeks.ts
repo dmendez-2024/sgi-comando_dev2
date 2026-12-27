@@ -63,14 +63,17 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
     if(!pendingStarts.length)return;
     for(const ws of pendingStarts)requestedRef.current.set(keyOf(cid,ws),generation);
     setInFlight(n=>n+pendingStarts.length);
+    const outdated:string[]=[];
     await Promise.all(pendingStarts.map(async ws=>{
       try{
         const data:WeekData=await api.assignmentWeek(cid,ws);
-        if(generation===generationRef.current&&cid===contextRef.current.companyId)store(data);
+        if(generation!==generationRef.current)outdated.push(ws);else if(cid===contextRef.current.companyId)store(data);
       }catch(e){
-        if(generation===generationRef.current){requestedRef.current.delete(keyOf(cid,ws));contextRef.current.onError(errorMessage(e))}
+        if(generation!==generationRef.current)outdated.push(ws);else{requestedRef.current.delete(keyOf(cid,ws));contextRef.current.onError(errorMessage(e))}
       }finally{setInFlight(n=>n-1)}
     }));
+    // Si algo se guardó mientras llegaba la respuesta, se vuelve a pedir: descartarla sin más dejaría en pantalla un Borrador ya cerrado.
+    if(outdated.length&&cid===contextRef.current.companyId)await load(outdated);
   },[store]);
 
   const fetchKey=fetchStarts.join('|');
