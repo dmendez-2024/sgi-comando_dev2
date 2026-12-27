@@ -43,7 +43,7 @@ public class CriticalIncidentHistory {
                     where linked.id=source_id and linked.instance_country_id=:t
                       and (linked.operational_report_id is not null
                            or linked.payload_json::jsonb->>'operationalReportId' is not null)))
-              """+(client==null?"":" and client_id=:client")+"""
+              """+(client==null?"":" and client_id=:client\n")+"""
               union
               select source_type,source_id from at_cutoff
               where n=1 and kind in ('INCIDENT','PANIC') and (kind='PANIC' or severity in ('CRITICAL','HIGH'))
@@ -54,7 +54,7 @@ public class CriticalIncidentHistory {
                     where linked.id=source_id and linked.instance_country_id=:t
                       and (linked.operational_report_id is not null
                            or linked.payload_json::jsonb->>'operationalReportId' is not null)))
-              """+(client==null?"":" and client_id=:client")+"""
+              """+(client==null?"":" and client_id=:client\n")+"""
             ), cases_at_cutoff as (
               select h.* from at_cutoff h join cohort c using(source_type,source_id)
               where h.n=1 and h.company_id in (:companies)

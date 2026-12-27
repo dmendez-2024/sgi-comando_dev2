@@ -3,6 +3,12 @@ package com.cajamarca.sgi.comando.dashboard;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.cajamarca.sgi.comando.assignments.AssignmentRolePolicy;
+import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
+import com.cajamarca.sgi.comando.assignments.EmployeeUnavailabilitySnapshot;
+import com.cajamarca.sgi.comando.companies.Company;
+import com.cajamarca.sgi.comando.rrhh.ShiftUtilization;
+import com.cajamarca.sgi.comando.rrhh.UtilizationCutStore;
+import com.cajamarca.sgi.comando.rrhh.UtilizationLevels;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -15,6 +21,7 @@ import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,6 +40,7 @@ public class DashboardResource {
     @Inject EntityManager em;
     @Inject AssignmentRolePolicy rolePolicy;
     @Inject CriticalIncidentHistory criticalHistory;
+    @Inject UtilizationCutStore cuts;
     @BeanParam DashboardSelection selection = new DashboardSelection();
     private static final Duration COVERAGE_CACHE_TTL = Duration.ofSeconds(20);
     private final Map<String, CachedCoverage> coverageCache = new ConcurrentHashMap<>();
@@ -93,6 +101,11 @@ public class DashboardResource {
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (clientId != null) return new FactorPersonnel(now, false, List.of());
         if (allowed.isEmpty()) return new FactorPersonnel(now, true, List.of());
+        return new FactorPersonnel(now, true, factorPeople(now, allowed));
+    }
+
+    /** Personas de la tarjeta Factor hombre en vivo, con su estado. Las usan la tarjeta y la tabla (mismo conjunto). */
+    List<FactorPerson> factorPeople(Instant now, Set<UUID> allowed) {
         String sql = liveWorkforceCtes(false) + """
             , working_posts as (
                 select wr.employee_id,min(po.name) as post_name
@@ -133,7 +146,72 @@ public class DashboardResource {
             Object[] values = (Object[]) row;
             items.add(new FactorPerson(String.valueOf(values[0]), (String) values[1], (String) values[2]));
         }
-        return new FactorPersonnel(now, true, items);
+        return items;
+    }
+
+    public record FactorTableUtilization(String status, String level, Double utilization, Double scheduled, Double capacity) {}
+    public record FactorTableUnavailability(String type, Instant startsAt, Instant endsAt) {}
+    public record FactorTablePerson(String employeeId, String name, String role, String company, String status, String post,
+                                    FactorTableUtilization utilization, FactorTableUnavailability unavailability) {}
+    public record FactorTable(boolean available, LocalDate utilizationStart, LocalDate end56, UtilizationCutStore.CutInfo cut,
+                              List<FactorTablePerson> items) {}
+
+    static final ZoneId ZONE_EC = ZoneId.of("America/Guayaquil");
+
+    /**
+     * Tabla del clic en Factor hombre: el mismo personal de la tarjeta con nombre, utilización de 56 días del último corte
+     * e indisponibilidad de la semana actual. Sin leer las asignaciones.
+     */
+    @GET @Path("/human-factor/table")
+    public FactorTable humanFactorTable(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
+        Instant now = Instant.now();
+        UUID tenantId = tenant.instanceCountryId();
+        LocalDate today = LocalDate.now(ZONE_EC);
+        UtilizationCutStore.CutInfo cut = cuts.latest();
+        LocalDate utilizationStart = cut == null ? today : cut.periodStart();
+        LocalDate end56 = utilizationStart.plusDays(ShiftUtilization.DAYS - 1);
+        if (clientId != null) return new FactorTable(false, utilizationStart, end56, cut, List.of());
+        // Mismo alcance que la tarjeta y que la tabla anterior (personal de la tarjeta), no el de la lista de Recursos Humanos.
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
+        List<FactorPerson> people = allowed.isEmpty() ? List.of() : factorPeople(now, allowed);
+        if (people.isEmpty()) return new FactorTable(true, utilizationStart, end56, cut, List.of());
+        Set<UUID> ids = people.stream().map(p -> UUID.fromString(p.employeeId())).collect(Collectors.toSet());
+        Map<UUID, EmployeeOperationalSnapshot> employees = new HashMap<>();
+        for (EmployeeOperationalSnapshot e : EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>list(
+                "instanceCountryId=?1 and employeeId in ?2", tenantId, ids)) employees.put(e.employeeId, e);
+        Set<UUID> companyIds = employees.values().stream().map(e -> e.companyId).collect(Collectors.toSet());
+        Map<UUID, String> names = Company.<Company>list("instanceCountryId=?1 and id in ?2", tenantId, companyIds).stream()
+            .collect(Collectors.toMap(c -> c.id, c -> c.name, (a, b) -> a));
+        // Indisponibilidad de la semana actual: la primera (por inicio), como en Recursos Humanos.
+        LocalDate weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        Instant weekFrom = weekStart.atStartOfDay(ZONE_EC).toInstant();
+        Instant weekTo = weekStart.plusDays(7).atStartOfDay(ZONE_EC).toInstant();
+        Map<UUID, EmployeeUnavailabilitySnapshot> firstUnavailable = new HashMap<>();
+        for (EmployeeUnavailabilitySnapshot u : EmployeeUnavailabilitySnapshot.<EmployeeUnavailabilitySnapshot>list(
+                "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4", tenantId, ids, weekTo, weekFrom))
+            firstUnavailable.merge(u.employeeId, u, (a, b) -> b.startsAt.isBefore(a.startsAt) ? b : a);
+        Map<UUID, UtilizationCutStore.AgentSnapshot> results = cut == null ? Map.of() : cuts.results(cut.id(), ids);
+        List<FactorTablePerson> items = new ArrayList<>();
+        for (FactorPerson p : people) {
+            UUID id = UUID.fromString(p.employeeId());
+            EmployeeOperationalSnapshot e = employees.get(id);
+            if (e == null) continue;
+            UtilizationCutStore.AgentSnapshot snapshot = results.get(id);
+            FactorTableUtilization utilization = snapshot == null
+                ? new FactorTableUtilization("SIN_CORTE", null, null, null, null)
+                : tableUtilization(snapshot.result().p56());
+            EmployeeUnavailabilitySnapshot u = firstUnavailable.get(id);
+            items.add(new FactorTablePerson(p.employeeId(), e.fullName, e.roleCode, names.getOrDefault(e.companyId, "—"),
+                p.status(), p.post(), utilization,
+                u == null ? null : new FactorTableUnavailability(u.type, u.startsAt, u.endsAt)));
+        }
+        return new FactorTable(true, utilizationStart, end56, cut, items);
+    }
+
+    private static FactorTableUtilization tableUtilization(ShiftUtilization.Period p) {
+        return new FactorTableUtilization(p.status().name(), UtilizationLevels.of(p.utilization()), p.utilization(),
+            p.scheduled(), p.capacity());
     }
 
     /** CTE del factor hombre en vivo: FHE, personal en turno con relevo ejecutado y personal disponible. */

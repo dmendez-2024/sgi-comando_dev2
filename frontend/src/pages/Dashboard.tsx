@@ -1,8 +1,7 @@
 import {MENU_BLUR_CLOSE_MS, NEXT_TASK_MS} from '../ui/timing';
 import DataTable from '../ui/DataTable';
 import {FactorPersonnelTable,type FactorTableState} from '../components/FactorPersonnelTable';
-import {FACTOR_UTILIZATION_LIMIT,factorRows,loadHrPeople} from '../lib/factorPersonnel';
-import {hrCutGuard} from '../lib/humanResources';
+import {FACTOR_UTILIZATION_LIMIT,factorRows} from '../lib/factorPersonnel';
 import {errorMessage} from '../lib/errors';
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Activity,AlertTriangle,ChevronDown,ChevronRight,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star,X} from 'lucide-react';
@@ -427,21 +426,18 @@ export default function Dashboard({onOpenAttention,onOpenEmployee}:{onOpenAttent
   const activeCardTitle=`${activeCardConfig.label}${'sub' in activeCardConfig?` — ${activeCardConfig.sub}`:''}`;
   const trendOptions=activeCard==='faltos'?(['FR','TPR'] as const):activeCard==='lateRelief'?(['RT','TPR','HT'] as const):null;
   const selectedTrendMetric=activeCard==='faltos'?(activeTrendMetric==='TPR'?'TPR':'FR'):activeCard==='lateRelief'?(activeTrendMetric==='TPR'||activeTrendMetric==='HT'?activeTrendMetric:'RT'):'FR';
-  // Tabla del clic en Factor hombre: personal del mismo alcance (compañía) y % de 56 días del corte de Recurso Humano.
-  const [factorTable,setFactorTable]=useState<FactorTableState>({status:'idle',factor:null,people:[],report:null,error:''});
+  // Tabla del clic en Factor hombre: una sola petición con el personal de la tarjeta, nombre y % de 56 días del último corte.
+  const [factorTable,setFactorTable]=useState<FactorTableState>({status:'idle',report:null,error:''});
   useEffect(()=>{
     if(activeCard!=='factor'||clientId)return;
     let active=true;
     setFactorTable(prev=>({...prev,status:'loading',error:''}));
-    const sameCut=hrCutGuard();
-    Promise.all([
-      api.dashboardHumanFactorPersonnel(companyId),
-      loadHrPeople(page=>api.humanResources(new URLSearchParams({weekStart:currentWeekStart(),...(companyId?{companyId}:{}),page:String(page),size:'500'} as Record<string,string>)),sameCut),
-    ]).then(([factor,hr])=>{if(active)setFactorTable({status:'ready',factor,people:hr.people,report:hr.report,error:''})})
+    api.dashboardHumanFactorTable(companyId)
+      .then(report=>{if(active)setFactorTable({status:'ready',report,error:''})})
       .catch(e=>{if(active)setFactorTable(prev=>({...prev,status:'error',error:errorMessage(e,{fallback:'No se pudo cargar el personal del factor hombre.'})}))});
     return()=>{active=false};
   },[activeCard,companyId,clientId]);
-  const factorView=useMemo(()=>factorTable.status==='ready'&&factorTable.factor?factorRows(factorTable.factor,factorTable.people):null,[factorTable]);
+  const factorView=useMemo(()=>factorTable.status==='ready'&&factorTable.report?factorRows(factorTable.report):null,[factorTable]);
   const factorCompanyName=data.companies.find(company=>company.id===companyId)?.name??'';
   const selectCard=(cardId:(typeof cardCatalog)[number]['id'])=>{
     setActiveCard(cardId);

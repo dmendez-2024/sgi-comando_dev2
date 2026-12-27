@@ -5,3 +5,17 @@
 .dash-v6-factor-person:disabled { cursor: default; text-decoration: none; }
 .dash-v6-factor-sub { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
 .dash-v6-factor-personnel td > div { margin-top: 0.25rem; }
+/* La tabla vive dentro de «Atención requerida», que fija anchos y alturas de otra tabla: aquí se anulan. */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table { table-layout: fixed; width: auto; min-width: 100%; border-collapse: collapse; border-spacing: 0; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap td { height: auto; vertical-align: top; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap :is(th, td):first-child { text-align: left; font-variant-numeric: normal; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap td:nth-child(5) { white-space: normal; }
+/* Columna de utilización centrada: porcentaje y etiqueta de nivel. */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap :is(th, td):nth-child(2) { text-align: center; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap td:nth-child(2) .cj-badge { margin-inline: auto; }
+/* Badge de nivel en la columna estrecha de utilización: el texto completo, en hasta dos líneas. */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .cj-badge { height: auto; min-height: var(--cj-badge-h); white-space: normal; padding-block: var(--cj-space-2); }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .cj-badge__label { overflow: visible; text-overflow: clip; }
+/* Sin punto: la etiqueta de nivel va solo con su texto, con márgenes iguales a ambos lados. */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .cj-badge__dot { display: none; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .cj-badge { padding-inline: var(--cj-space-4); }
