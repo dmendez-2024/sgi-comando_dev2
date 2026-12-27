@@ -26,7 +26,7 @@ import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../Assignments.css';
-import {pendingPublication,usePendingPublication} from './hooks/usePendingPublication';
+import {pendingPublication,pendingWeeksLabel,usePendingPublication,type PendingWeek} from './hooks/usePendingPublication';
 import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
@@ -54,6 +54,8 @@ const preloadModals=()=>{for(const load of [loadInspector,loadEmployee,loadPostD
 const companyKey=(user:string)=>`sgi-asg-company:${user}`;
 function readStoredCompany(user:string){try{return sessionStorage.getItem(companyKey(user))||''}catch{return ''}}
 function storeCompany(user:string,id:string){try{if(id)sessionStorage.setItem(companyKey(user),id)}catch{}}
+
+const NO_PENDING:PendingWeek[]=[];
 
 export default function AssignmentsPage(){
   const user=getUser();const [today,setToday]=useState(todayIso);
@@ -119,7 +121,7 @@ export default function AssignmentsPage(){
   const fetchStarts=useMemo(()=>Array.from(new Set([weekStart,...requestedWeekKey.split('|').filter(Boolean)])),[weekStart,requestedWeekKey]);
 
   // ---------- Datos ----------
-  const {windowData,week,load:loadWeeks,patchAssignments,patchPlan,patchReliefDone,fetching}=useAssignmentWeeks({companyId,user,currentWeek:weekStart,visibleStarts,fetchStarts,onError:reportError});
+  const {windowData,week,pendingWeeks,load:loadWeeks,patchAssignments,patchPlan,patchReliefDone,fetching}=useAssignmentWeeks({companyId,user,currentWeek:weekStart,visibleStarts,fetchStarts,onError:reportError});
   const personnelState=usePersonnel({companyId,weekStart,user,onError:reportError});
   const {personnel,setPersonnel}=personnelState;
   const evaluation=useEvaluation({windowData,onError:reportError});
@@ -232,12 +234,14 @@ export default function AssignmentsPage(){
   useEffect(()=>{if(!hasWeek)return;const id=window.setTimeout(preloadModals,ASSIGNMENTS_PRELOAD_DELAY_MS);return()=>window.clearTimeout(id)},[hasWeek]);
 
   // ---------- Acciones ----------
-  const reloadAll=async()=>{await Promise.all([loadWeeks(Array.from(new Set([...visibleStarts,...fetchStarts])),true),personnelState.reload()])};
+  // Las semanas a la vista se leen al recargar: publicar tarda y mientras tanto se puede desplazar la grilla.
+  const shownStartsRef=useLatest(Array.from(new Set([...visibleStarts,...fetchStarts])));
+  const reloadAll=async()=>{await Promise.all([loadWeeks(shownStartsRef.current,true),personnelState.reload()])};
   const reloadAtMidnight=useRef(today);
   useEffect(()=>{if(reloadAtMidnight.current===today)return;reloadAtMidnight.current=today;sheet.reset();evaluation.clear();void loadWeeks(Array.from(new Set([...visibleStarts,...fetchStarts])),true)},[today]);// eslint-disable-line react-hooks/exhaustive-deps
-  const openRevision=async()=>{if(!week||!canEdit)return;setSaving(true);try{await api.assignmentOpenRevision(week.plan.id);sheet.reset();evaluation.clear();await reloadAll();setNotice('Borrador abierto. La publicación vigente continúa en operación; puede editar los turnos que aún no empiezan.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
-  const discardRevision=async()=>{if(!week||!canEdit)return;const pendingIds=new Set(week.plan.revisionShiftIds??[]);const covered=week.assignments.filter(a=>pendingIds.has(a.shiftOccurrenceId)&&a.status==='DRAFT'&&!a.originalEmployeeId).length;
-    if(!await confirm({title:'¿Descartar el Borrador?',body:<p>{pendingIds.size===0?'El Borrador no tiene cambios pendientes.':`Se descartarán ${pendingIds.size===1?'1 cambio sin publicar':`${pendingIds.size} cambios sin publicar`}${covered?` (incluye ${covered===1?'1 turno vacío cubierto':`${covered} turnos vacíos cubiertos`}, que volverán a quedar vacíos)`:''}.`} Se conservará la publicación vigente y el registro de los cambios descartados.</p>,confirmLabel:'Descartar Borrador'}))return;setSaving(true);try{await api.assignmentDiscardRevision(week.plan.id);sheet.reset();evaluation.clear();await reloadAll();setNotice('Borrador descartado. La publicación vigente se conserva.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
+  const openRevision=async()=>{if(!week||!canEdit)return;setSaving(true);try{await api.assignmentOpenRevision(week.plan.id);sheet.reset();evaluation.clear();await reloadAll();setNotice(`Borrador abierto en todas las semanas publicadas hasta el ${formatDate(addDays(today,55))}. La publicación vigente continúa en operación; puede editar los turnos que aún no empiezan.`)}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
+  const discardRevision=async()=>{if(!week||!canEdit)return;const pendingIds=new Set(week.plan.revisionShiftIds??[]);const otherPending=pendingWeeks.filter(w=>w.weekStart!==week.plan.weekStart);const covered=week.assignments.filter(a=>pendingIds.has(a.shiftOccurrenceId)&&a.status==='DRAFT'&&!a.originalEmployeeId).length;
+    if(!await confirm({title:'¿Descartar el Borrador?',body:<p>{pendingIds.size===0?`El Borrador de la semana ${weekLabel} no tiene cambios pendientes.`:`Se descartarán ${pendingIds.size===1?'1 cambio sin publicar':`${pendingIds.size} cambios sin publicar`} de la semana ${weekLabel}${covered?` (incluye ${covered===1?'1 turno vacío cubierto':`${covered} turnos vacíos cubiertos`}, que volverán a quedar vacíos)`:''}.`} Se conservará la publicación vigente y el registro de los cambios descartados.{otherPending.length?` Los cambios de ${pendingWeeksLabel(otherPending)} siguen en Borrador.`:''}</p>,confirmLabel:'Descartar Borrador'}))return;setSaving(true);try{await api.assignmentDiscardRevision(week.plan.id);sheet.reset();evaluation.clear();await reloadAll();setNotice('Borrador descartado. La publicación vigente se conserva.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const refreshAssignments=async()=>{if(!companyId||refreshing||saving||publishing)return;setRefreshing(true);try{await reloadAll()}finally{setRefreshing(false)}};
   const saveDraft=async(auto=false)=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;setSaving(true);try{const r=await api.assignmentSaveDraft(week.plan.id);patchPlan(week.plan.id,{draftSavedAt:r.savedAt,draftSavedBy:r.savedBy});if(auto)return;
     // Solo «Guardar Borrador» proyecta a 56 días; el guardado automático no.
@@ -281,7 +285,7 @@ export default function AssignmentsPage(){
       const a:Assignment=await api.assignmentAssign({planId:plan.id,shiftOccurrenceId:shift.id,employeeId:payload.employeeId,sourceAssignmentId:payload.sourceAssignmentId,reason});
       patchAssignments([a]);applyPersonnelHourDiff(before,[{shiftId:shift.id,employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id}]);
       for(const previous of before)if(previous.employeeId&&previous.employeeId!==a.effectiveEmployeeId)evaluation.invalidate(previous.employeeId);
-      setNotice(a.warnings?.length?`Asignación permitida con alerta: ${a.warnings.map(formatAssignmentWarning).join(' · ')}`:'Asignación guardada correctamente.');evaluation.refresh(payload.employeeId,new Set([plan.id,...plansAround(windowData,shift)]));
+      setNotice(a.warnings?.length?`Asignación permitida con alerta: ${a.warnings.map(formatAssignmentWarning).join(' · ')}`:a.status==='DRAFT'&&plan.revisionId?'Guardado en el Borrador. Falta pulsar Publicar.':'Asignación guardada correctamente.');evaluation.refresh(payload.employeeId,new Set([plan.id,...plansAround(windowData,shift)]));
     }catch(e){setError(errorMessage(e))}
   };
   const remove=async(a:Assignment)=>{const shift=shiftById.get(a.shiftOccurrenceId);const plan=shift?planByShift.get(shift.id):undefined;if(!shift||!plan||!bulkEditable(shift))return;const before=sheet.snapshotFor([shift.id]);try{await api.assignmentRemove(a.id);patchAssignments([],[shift.id]);applyPersonnelHourDiff(before,[{shiftId:shift.id}]);setNotice('Asignación removida del borrador.')}catch(e){setError(errorMessage(e))}};
@@ -323,8 +327,10 @@ export default function AssignmentsPage(){
     openEmployee:(employeeId:string)=>{void openEmployee(employeeId)},
   });
   // Cambios del Borrador sin publicar: se avisa al salir, recargar o cambiar de semana o Compañía.
-  const allowLeave=usePendingPublication(canEdit?pendingPublication(week?.plan):0,week?`${formatDate(week.plan.weekStart)} – ${formatDate(addDays(week.plan.weekStart,6))}`:'',confirm);
+  const allowLeave=usePendingPublication(canEdit?pendingWeeks:NO_PENDING,confirm);
   const leaveWeek=(go:()=>void)=>{void allowLeave().then(ok=>{if(ok)go()})};
+  // Al cambiar de semana solo se pregunta si la que se deja tiene cambios; los de otras semanas siguen en la cabecera.
+  const changeWeek=(go:()=>void)=>{if(pendingPublication(week?.plan))leaveWeek(go);else go()};
   const pageActions=useStableHandlers({
     postClick:(post:Post)=>{if(post.targetType==='COORDINATION')setNotice(`${post.code} · ${post.coordinationType==='SUPERVISION'?`Ruta activa: ${post.routeName??'sin ruta'}`:'Puesto interno de Monitoreo'} · Rol requerido: ${ROLE_LABEL[post.requiredRoleCode??'']??post.requiredRoleCode}`);else void openPost(post.id)},
     toggleCollapsed:()=>setPersonnelCollapsed(v=>!v),
@@ -346,14 +352,16 @@ export default function AssignmentsPage(){
     return {point:point?.name??(post?.targetType==='COORDINATION'?'Coordinación':''),client:point?.clientName??'',post:post?`${post.code} · ${post.name}`:'',shift:shift.shiftName,date:formatDate(shift.localDate),time:`${time(shift.startsAt)} – ${time(shift.endsAt)}`};
   },[assignmentInspector,shiftById,week,windowData]);
   const editingDraft=canEdit&&week?.plan.status==='DRAFT';
+  // Semanas a la vista que siguen publicadas sin Borrador (p. ej. un Borrador anterior de una sola semana): se pueden abrir también.
+  const closedWeeks=windowData.some(w=>w.plan.status==='PUBLISHED'&&w.plan.weekStart<=addDays(today,55)&&(w.plan.editableFrom??today)<=addDays(w.plan.weekStart,6));
 
   return <div className="cj-pilot asi-page assignments-page assignments-v05 assignments-v06 assignments-asi-v01 assignments-asi-v02 assignments-asi-v03 assignments-asi-v04 assignments-asi-v05 assignments-asi-v06 assignments-asi-v062 assignments-asi-v063 assignments-asi-v064 assignments-asi-v065 assignments-asi-v066" style={{['--asi-day-count' as any]:String(days.length),['--freeze-pane-offset' as any]:`${freezePaneOffset}px`,['--main-top-offset' as any]:`${mainTopOffset}px`,['--asi-workspace-top' as any]:`${workspaceTop}px`}}>
     <div className="assignments-freeze-pane" ref={freezePaneRef}>
-      <AssignmentsToolbar companyName={selectedCompany?.name??''} plan={week?.plan??null} canEdit={canEdit}
+      <AssignmentsToolbar companyName={selectedCompany?.name??''} plan={week?.plan??null} canEdit={canEdit} pendingWeeks={pendingWeeks} closedWeeks={closedWeeks}
         showCompanyFilter={showCompanyFilter} companies={companies} companyId={companyId} selectedCompany={selectedCompany} onCompany={pageActions.company}
         clients={clients} clientFilter={clientFilter} onClient={pageActions.client}
         points={filterablePoints} pointFilter={pointFilter} selectedPoint={selectedPoint} onPoint={pageActions.point}
-        weekStart={weekStart} minWeekStart={minWeekStart} maxWeekStart={maxWeekStart} onWeek={delta=>leaveWeek(()=>setWeekAndScroll(addDays(weekStart,delta)))} onToday={()=>{if(monday()===weekStart){scrollToDate(today);return}leaveWeek(()=>{setWeekStart(monday());scrollToDate(today)})}}
+        weekStart={weekStart} minWeekStart={minWeekStart} maxWeekStart={maxWeekStart} onWeek={delta=>changeWeek(()=>setWeekAndScroll(addDays(weekStart,delta)))} onToday={()=>{if(monday()===weekStart){scrollToDate(today);return}changeWeek(()=>{setWeekStart(monday());scrollToDate(today)})}}
         saving={saving} onSaveDraft={()=>void saveDraft(false)} publishing={publishing} onPublish={()=>void publish()}
         onOpenRevision={()=>void openRevision()} onDiscardRevision={()=>void discardRevision()}
         busy={busy} refreshDisabled={!companyId||busy||saving||publishing} onRefresh={()=>void refreshAssignments()}/>

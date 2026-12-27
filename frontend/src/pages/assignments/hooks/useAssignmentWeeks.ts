@@ -3,6 +3,7 @@ import {api} from '../../../api';
 import {WEEK_CACHE_LIMIT} from '../constants';
 import {errorMessage} from '../lib/rules';
 import type {Assignment,Plan,WeekData} from '../types';
+import {pendingPublication,type PendingWeek} from './usePendingPublication';
 
 const keyOf=(companyId:string,weekStart:string)=>`${companyId}|${weekStart}`;
 const weekDistance=(a:string,b:string)=>Math.abs(new Date(`${a}T12:00:00`).getTime()-new Date(`${b}T12:00:00`).getTime());
@@ -26,6 +27,8 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
   const contextRef=useRef({companyId,currentWeek,visibleStarts,onError});
   contextRef.current={companyId,currentWeek,visibleStarts,onError};
 
+  const cacheRef=useRef(cache);cacheRef.current=cache;
+
   useEffect(()=>{generationRef.current++;requestedRef.current.clear();setCache(new Map())},[companyId,user]);
 
   const store=useCallback((data:WeekData)=>{
@@ -41,10 +44,19 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
     });
   },[]);
 
-  /** Pide las semanas indicadas; con force=true las vuelve a pedir aunque estén en caché (sin borrar lo pintado). */
+  /**
+   * Pide las semanas indicadas; con force=true las vuelve a pedir aunque estén en caché (sin borrar lo pintado).
+   * Preparar, descartar y publicar cambian varias semanas a la vez: al forzar también se piden la elegida y las que
+   * tienen cambios sin publicar, y las demás salen de la caché para no mostrar un Borrador que ya se cerró.
+   */
   const load=useCallback(async(starts:string[],force=false)=>{
     const {companyId:cid,currentWeek:anchor}=contextRef.current;if(!cid)return;
-    if(force){generationRef.current++;requestedRef.current.clear()}
+    if(force){
+      generationRef.current++;requestedRef.current.clear();
+      starts=[...starts,anchor,...Array.from(cacheRef.current.values()).filter(w=>w.plan.companyId===cid&&pendingPublication(w.plan)>0).map(w=>w.plan.weekStart)];
+      const keep=new Set(starts.map(ws=>keyOf(cid,ws)));
+      setCache(prev=>Array.from(prev.keys()).every(key=>keep.has(key))?prev:new Map(Array.from(prev).filter(([key])=>keep.has(key))));
+    }
     const generation=generationRef.current;
     const unique=Array.from(new Set(starts)).filter(Boolean).sort((a,b)=>weekDistance(a,anchor)-weekDistance(b,anchor));
     const pendingStarts=unique.filter(ws=>{const key=keyOf(cid,ws);return requestedRef.current.get(key)!==generation});
@@ -66,6 +78,9 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
 
   const windowData=useMemo(()=>visibleStarts.map(ws=>cache.get(keyOf(companyId,ws))).filter((w):w is WeekData=>Boolean(w)),[cache,companyId,visibleStarts]);
   const week=useMemo(()=>cache.get(keyOf(companyId,currentWeek))??null,[cache,companyId,currentWeek]);
+  /** Semanas cargadas con cambios en Borrador sin publicar, en orden de fecha. */
+  const pendingWeeks=useMemo<PendingWeek[]>(()=>Array.from(cache.values()).filter(w=>w.plan.companyId===companyId)
+    .map(w=>({weekStart:w.plan.weekStart,count:pendingPublication(w.plan)})).filter(w=>w.count>0).sort((a,b)=>a.weekStart.localeCompare(b.weekStart)),[cache,companyId]);
 
   /** Aplica en memoria el resultado de asignar o quitar, sin volver a pedir la semana. */
   const patchAssignments=useCallback((upserts:Assignment[]=[],removedShiftIds:string[]=[])=>{
@@ -99,7 +114,7 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
     setCache(prev=>{let changed=false;const next=new Map(prev);for(const [key,w] of prev)if(w.plan.id===planId){next.set(key,{...w,plan:{...w.plan,...patch}});changed=true}return changed?next:prev});
   },[]);
 
-  return{windowData,week,load,patchAssignments,patchPlan,patchReliefDone,loading:Boolean(companyId)&&!week,fetching:inFlight>0};
+  return{windowData,week,pendingWeeks,load,patchAssignments,patchPlan,patchReliefDone,loading:Boolean(companyId)&&!week,fetching:inFlight>0};
 }
 
 /**

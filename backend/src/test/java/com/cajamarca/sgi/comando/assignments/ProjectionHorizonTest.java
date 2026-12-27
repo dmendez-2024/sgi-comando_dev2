@@ -92,6 +92,100 @@ class ProjectionHorizonTest {
         assertTrue(republished.weeks().stream().allMatch(w->"UNCHANGED".equals(w.result())),()->republished.weeks().toString());
     }
 
+    /** Reclamo del 27/12/2026: con el Borrador abierto no se podía quitar a nadie en las semanas siguientes. */
+    @Test void preparingTheDraftOpensEveryPublishedWeekAndUntouchedOnesCloseWithoutANewVersion() {
+        Ids ids=QuarkusTransaction.requiringNew().call(this::fixture);
+        AssignmentResource r=resource(ids.company(),"coordinador");
+        UUID first=QuarkusTransaction.requiringNew().call(()->r.week(ids.company(),DAY1.toString(),null).plan().id());
+        QuarkusTransaction.requiringNew().run(()->{
+            for(int day=1;day<=6;day++)try(var response=r.assign(new AssignmentResource.AssignRequest(first,dayShift(ids.post(),DAY1.plusDays(day-1)).id,ids.ana(),null,"Cambio de planificación"))){assertEquals(200,response.getStatus());}
+        });
+        assertEquals(8,r.publishHorizon(first).weeks().size());
+        assertEquals(Set.of(),openWeeks(ids.company()));
+
+        QuarkusTransaction.requiringNew().run(()->assertEquals("DRAFT",r.openRevision(first).status()));
+        assertEquals(Set.of(1,2,3,4,5,6,7,8),openWeeks(ids.company()),"Preparar Borrador abre las mismas semanas que Publicar");
+        QuarkusTransaction.requiringNew().run(()->assertEquals("PUBLISHED",r.discardRevision(first).status()));
+        assertEquals(Set.of(),openWeeks(ids.company()),"Sin cambios en ninguna semana, Descartar las cierra todas");
+        QuarkusTransaction.requiringNew().run(()->r.openRevision(first));
+        // Otro usuario descarta: la semana que él no abrió sigue en Borrador para quien la está editando.
+        QuarkusTransaction.requiringNew().run(()->resource(ids.company(),"otro-coordinador").discardRevision(first));
+        assertEquals(Set.of(2,3,4,5,6,7,8),openWeeks(ids.company()));
+        QuarkusTransaction.requiringNew().run(()->r.openRevision(first));
+
+        // Día 17: semana 3. Se quita sin haber preparado el Borrador de esa semana.
+        LocalDate day17=DAY1.plusDays(16);
+        QuarkusTransaction.requiringNew().run(()->{
+            OperationalAssignmentEntity a=OperationalAssignmentEntity.<OperationalAssignmentEntity>find("shiftOccurrenceId=?1 and status<>'REMOVED'",dayShift(ids.post(),day17).id).singleResult();
+            try(var response=r.remove(a.id)){assertEquals(204,response.getStatus());}
+        });
+        QuarkusTransaction.requiringNew().run(()->assertNull(occupant(ids.post(),day17)));
+
+        // Con cambios en la semana 3, Descartar la semana 1 no cierra las demás: se pueden seguir editando.
+        QuarkusTransaction.requiringNew().run(()->assertEquals("PUBLISHED",r.discardRevision(first).status()));
+        assertEquals(Set.of(2,3,4,5,6,7,8),openWeeks(ids.company()));
+        QuarkusTransaction.requiringNew().run(()->assertNull(occupant(ids.post(),day17),"El cambio de la semana 3 no se pierde"));
+
+        // Publicar: el retiro se repite en su posición del ciclo (días 25, 33, 41 y 49); las semanas sin cambios no generan otra versión.
+        QuarkusTransaction.requiringNew().run(()->r.openRevision(first));
+        AssignmentResource.HorizonPublishResponse published=r.publishHorizon(first);
+        assertEquals(List.of("UNCHANGED","UNCHANGED","PUBLISHED","PUBLISHED","PUBLISHED","PUBLISHED","PUBLISHED","UNCHANGED"),
+            published.weeks().stream().map(AssignmentResource.HorizonWeekDto::result).toList(),()->published.weeks().toString());
+        assertEquals(List.of(1,1,2,2,2,2,2,1),published.weeks().stream().map(AssignmentResource.HorizonWeekDto::publicationVersion).toList());
+        assertEquals(Set.of(),openWeeks(ids.company()));
+        QuarkusTransaction.requiringNew().run(()->{
+            for(int day=1;day<=56;day++){
+                int position=1+Math.floorMod(day-1,8);
+                UUID expected=position>6||position==1&&day>=17?null:ids.ana();
+                assertEquals(expected,occupant(ids.post(),DAY1.plusDays(day-1)),"Día "+day);
+            }
+        });
+    }
+
+    /** El domingo en la noche y el lunes están en semanas distintas: el choque se ve al editar, no al publicar. */
+    @Test void draftsOfNeighbouringWeeksAreCheckedTogether() {
+        Ids ids=QuarkusTransaction.requiringNew().call(this::fixture);
+        AssignmentResource r=resource(ids.company(),"coordinador");
+        UUID first=QuarkusTransaction.requiringNew().call(()->r.week(ids.company(),DAY1.toString(),null).plan().id());
+        LocalDate sunday=DAY1.plusDays(6),monday=DAY1.plusDays(7);
+        // Ana queda publicada el lunes de la semana 2.
+        UUID second=QuarkusTransaction.requiringNew().call(()->r.week(ids.company(),monday.toString(),null).plan().id());
+        assertEquals(200,assign(r,second,shift(ids.post(),monday,"T1"),ids.ana()));
+        assertEquals(8,r.publishHorizon(first).weeks().size());
+        QuarkusTransaction.requiringNew().run(()->r.openRevision(first));
+
+        assertEquals(409,assign(r,first,shift(ids.post(),sunday,"T2"),ids.ana()),"Domingo en la noche seguido del lunes publicado");
+        QuarkusTransaction.requiringNew().run(()->{
+            OperationalAssignmentEntity a=OperationalAssignmentEntity.<OperationalAssignmentEntity>find("shiftOccurrenceId=?1 and status<>'REMOVED'",shift(ids.post(),monday,"T1").id).singleResult();
+            try(var response=r.remove(a.id)){assertEquals(204,response.getStatus());}
+        });
+        assertEquals(List.of(),QuarkusTransaction.requiringNew().call(()->blockersOf(r,first,ids,shift(ids.post(),sunday,"T2"))),"Retirada del lunes en su Borrador, el domingo queda libre");
+        assertEquals(200,assign(r,first,shift(ids.post(),sunday,"T2"),ids.ana()));
+        assertEquals(List.of("AUTO_RELEVO"),QuarkusTransaction.requiringNew().call(()->blockersOf(r,second,ids,shift(ids.post(),monday,"T1"))));
+        assertEquals(409,assign(r,second,shift(ids.post(),monday,"T1"),ids.ana()),"El lunes choca con el domingo que está en el Borrador de otra semana");
+    }
+    private static List<String> blockersOf(AssignmentResource r,UUID plan,Ids ids,ShiftOccurrenceEntity s){
+        return r.evaluate(plan,ids.ana()).stream().filter(e->e.shiftOccurrenceId().equals(s.id)).flatMap(e->e.blockers().stream()).map(AssignmentResource.ValidationProblem::code).toList();
+    }
+    private int assign(AssignmentResource r,UUID plan,ShiftOccurrenceEntity s,UUID employee){
+        return QuarkusTransaction.requiringNew().call(()->{
+            try(var response=r.assign(new AssignmentResource.AssignRequest(plan,s.id,employee,null,"Cambio de planificación"))){return response.getStatus();}
+        });
+    }
+    private ShiftOccurrenceEntity shift(UUID post,LocalDate date,String code){
+        return QuarkusTransaction.joiningExisting().call(()->ShiftOccurrenceEntity.<ShiftOccurrenceEntity>find("instanceCountryId=?1 and coordinationPostId=?2 and localDate=?3 and shiftCode=?4",tenant.instanceCountryId(),post,date,code).singleResult());
+    }
+
+    /** Semanas del horizonte (1 a 8) con un Borrador de revisión abierto. */
+    private Set<Integer> openWeeks(UUID company){
+        return QuarkusTransaction.requiringNew().call(()->{
+            Set<Integer> open=new TreeSet<>();
+            for(AssignmentPlanEntity p:AssignmentPlanEntity.<AssignmentPlanEntity>list("instanceCountryId=?1 and companyId=?2",tenant.instanceCountryId(),company))
+                if(publications.openRevision(p.id)!=null)open.add(1+(int)(java.time.temporal.ChronoUnit.DAYS.between(DAY1,p.weekStart)/7));
+            return open;
+        });
+    }
+
     private record Ids(UUID company,UUID post,UUID ana){}
     private Ids fixture(){
         Company c=new Company();c.instanceCountryId=tenant.instanceCountryId();c.code="PH-"+UUID.randomUUID().toString().substring(0,10);c.name=c.code;c.status="ACTIVE";c.sourceSystem="TEST";c.companyType="SECURITY";c.versionNumber=1;c.persist();
