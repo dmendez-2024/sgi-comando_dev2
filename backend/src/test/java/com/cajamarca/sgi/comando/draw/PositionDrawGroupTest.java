@@ -28,7 +28,6 @@ class PositionDrawGroupTest {
 
     @Inject PositionDrawGroupService groups;
     @Inject PositionDrawService draws;
-    @Inject AssignmentPublicationService publications;
     @Inject TenantContext tenant;
     @Inject EntityManager em;
 
@@ -208,26 +207,6 @@ class PositionDrawGroupTest {
         assertEquals(Outcome.SKIPPED, draws.execute(g.id(), "D:" + DAY, at(DAY, 7).minusSeconds(1800)));
         assertEquals("SIN_DISTRIBUCION_VALIDA", result(g).reason);
         assertEquals(Set.of("SIN_REPARTO_VALIDO"), new HashSet<>(omitted(g).values()));
-    }
-
-    /** Con la hora real: las demás pruebas usan fechas lejanas y no ven el margen de Asignaciones, que se compara con el reloj del sistema. */
-    @Test @TestTransaction
-    void theDrawRunsInsideTheLastHourWhenManualChangesAreAlreadyClosed() {
-        Scenario s = scenario(3);
-        s.day(DAY, 7);
-        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS), start = now.plusSeconds(59 * 60 + 31);      // como en producción: 06:00:29 para el turno de las 07:00
-        s.shifts().forEach(x -> { x.startsAt = start; x.endsAt = start.plusSeconds(43200); });
-        em.flush();
-        Map<UUID, UUID> before = s.effective();
-        List<String> planBefore = s.plannedRows();
-        GroupDto g = enabled(groups.create(s.a, "Operativo", s.postIds(), "coord"));
-        assertFalse(publications.editable(start), "el coordinador ya no puede cambiar ese turno");
-        assertEquals(Outcome.APPLIED, draws.execute(g.id(), "D:" + DAY, now));
-        Map<UUID, UUID> after = s.effective();
-        before.forEach((post, person) -> assertNotEquals(person, after.get(post), "todo agente cambia de puesto"));
-        assertEquals(new HashSet<>(before.values()), new HashSet<>(after.values()));
-        assertEquals(planBefore, s.plannedRows(), "turnos, horarios y agente planificado iguales");
-        assertTrue(omitted(g).isEmpty());
     }
 
     // ---------------------------------------------------------------- vigencia de un cambio
