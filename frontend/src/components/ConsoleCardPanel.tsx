@@ -14,7 +14,7 @@ type Row=CardRow;
 const VIS_KIND:Record<string,string>={VIS_HUMAN:'HUMAN',VIS_AUTOMATIC:'AUTOMATIC',VIS_ESCALATED:'ESCALATED'};
 const TITLES:Record<ConsoleCardView,string>={COVERAGE:'Coberturas pendientes',REASSIGN:'Reasignaciones activas',PREVENTIVE:'Alertas preventivas de relevo',
   VIS_HUMAN:'Pendientes VISINT · Revisión humana',VIS_AUTOMATIC:'Pendientes VISINT · Procesamiento automático',VIS_ESCALATED:'Pendientes VISINT · Vencidos o escalados'};
-const COVERAGE_STATE:Record<string,string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
+const COVERAGE_STATE:Record<string,string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',REEMPLAZO_MONITOREO:'Reemplazo en Monitoreo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
 /** Estado de la revisión VISINT. El rechazo espera la decisión del Monitor: «Pendiente», como en la tabla y el detalle de la Consola
     («No cumple» es la decisión del Monitor). Sin veredicto todavía, los mismos textos del detalle de la ejecución (Operación). */
 const VISINT_STATE:Record<string,string>={FAILED:'Pendiente',QUEUED_FOR_VISINT:'En revisión',ERROR_RETRYABLE:'Reintentando',ERROR_FINAL:'Error VISINT'};

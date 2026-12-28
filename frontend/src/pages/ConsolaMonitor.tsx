@@ -11,7 +11,7 @@ import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
 import {obsintApi} from '../obsint/obsintApi';
 import {api, ApiError, getUser, isBlockedByFirewall, type CaseEvent, type UatUser} from '../api';
 import {missingText} from '../ui/missing';
-import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
+import IncidentNotificationPanel, {coordinationLocation, recordCoordinationLocation, type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import SidePanel from '../ui/SidePanel';
 import {RecordText, RecordView} from '../ui/RecordView';
 import {RecordCard} from '../ui/RecordCard';
@@ -476,7 +476,7 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>{
   return {
   id:`incident:${record.id}`,category:'NOVEDADES',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,code:record.code,title:record.title||'Incidente sin título',
   evidenceEventId:record.id,photoCount:(record.descriptionImages?.length||0)+(record.resolutionImages?.length||0)+(record.sanctionImages?.length||0),
-  company:record.company||'',companyCode:record.companyCode||'',companyId:record.companyId,client:record.client||'',city:record.city||'',point:record.point||'',post:record.post||'',postId:record.postId,
+  company:record.company||'',companyCode:record.companyCode||'',companyId:record.companyId,client:record.client||'',city:record.city||'',point:record.point||'',post:record.post||'',postId:record.postId||record.coordinationPostId,postCode:record.coordinationPostCode||undefined,
   responsible:(record.collaboratorNames??[]).join(', ')||'Operador de Consola',zone:'Zona Costa',region:'Costa Sur',report:{status:record.status==='DRAFT'?'PENDING':record.status},status:record.status==='DRAFT'?'PENDING':'CONFIRMED',originStatus:record.status==='DRAFT'?'Borrador':record.status==='FINALIZED'?'Finalizado':record.status,
   priority:severityToPriority(record.severity),
   createdAt:record.createdAt||record.updatedAt,updatedAt:record.updatedAt,filterAt:record.createdAt||record.updatedAt,summary:record.description||'Incidente en elaboración.',source:'NOV',originLabel:tax.moment?`${tax.category} · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''} · ${tax.moment}`:`${tax.category} · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''}`,
@@ -542,8 +542,8 @@ const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):
 };};
 /** Turno sin cobertura confirmada (tarjetas Coberturas pendientes y Reasignaciones activas). */
 type CoverageRow={id:string;postId:string;postCode:string;post:string;point:string;client:string;company:string;city:string;shiftCode:string;
-  startsAt:string;responsible:string;state:'SIN_AGENTE'|'REEMPLAZO'|'RELEVO_PENDIENTE';detail:string};
-const COVERAGE_STATE:Record<CoverageRow['state'],string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
+  startsAt:string;responsible:string;state:'SIN_AGENTE'|'REEMPLAZO'|'REEMPLAZO_MONITOREO'|'RELEVO_PENDIENTE';detail:string};
+const COVERAGE_STATE:Record<CoverageRow['state'],string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',REEMPLAZO_MONITOREO:'Reemplazo en Monitoreo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
 const coverageToConsoleItem=(x:CoverageRow,_origin:string):ConsoleItem=>({
   id:x.id,category:'CONSIGNAS',type:'Consigna',trayType:'Relevo',subtype:'',cumplimiento:'Tardío',momentDetail:x.shiftCode?`${COVERAGE_STATE[x.state]??x.state} · Turno ${x.shiftCode}`:COVERAGE_STATE[x.state]??x.state,code:x.postCode||x.shiftCode||'',
   title:x.detail,originLabel:`Incidente · Relevo · ${COVERAGE_STATE[x.state]??x.state}`,company:x.company,companyCode:'',client:x.client,city:x.city,point:x.point,post:x.post,postId:x.postId,
@@ -787,6 +787,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   },[user]);
   /** Incidente a editar que no está en lo guardado en esta sesión: se pide solo ese. */
   useEffect(()=>{
+  const [coordinationError,setCoordinationError]=useState(false);
     if(!editingIncidentId||incidents.some(x=>x.id===editingIncidentId))return;
     let current=true;
     void api.incident(editingIncidentId).then(record=>{if(current){setIncidents(prev=>prev.some(x=>x.id===record.id)?prev:[record as IncidentRecord,...prev]);setIncidentsError('')}})
@@ -798,7 +799,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     let current=true;
     setLocationsLoading(true);
     setLocationsError('');
-    void Promise.all([api.clients(),api.serviceOverview()]).then(([catalog,overview])=>{
+    // Puestos de Coordinación (Supervisión y Monitoreo), para reasignar. Si fallan, los clientes se cargan igual.
+    const coordination=(api.operationCoordinationPosts() as Promise<Parameters<typeof coordinationLocation>[0][]>).then(rows=>{if(current)setCoordinationError(false);return rows.map(coordinationLocation)}).catch(()=>{if(current)setCoordinationError(true);return []});
+    void Promise.all([api.clients(),api.serviceOverview(),coordination]).then(([catalog,overview,coordinationOptions])=>{
       if(!current)return;
       const clients=new Map((catalog as ClientOption[]).map(client=>[client.id,client]));
       const seen=new Set<string>();
@@ -809,9 +812,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         return [{state:row.state,location:{clientId:client.id,client:client.name,pointId:row.pointId,point:row.pointName,postId:row.postId,postCode:row.postCode,post:row.postName,companyId:row.companyId,company:row.companyName,companyCode:'',city:''}}];
       }).sort((a,b)=>compareLocations(a.location,b.location));
       // Puntos y Puestos activos con Compañía operativa asignada; no se exige que estén configurados (TO_CONFIGURE entra; INACTIVE y PENDING_ASSIGNMENT no).
-      setLocationOptions(all.filter(x=>x.state==='ACTIVE'||x.state==='TO_CONFIGURE').map(x=>x.location));
+      setLocationOptions([...all.filter(x=>x.state==='ACTIVE'||x.state==='TO_CONFIGURE').map(x=>x.location),...coordinationOptions].sort(compareLocations));
       // Catálogo completo: respaldo para precargar incidentes de Puestos con turnos que aún no están al 100 % configurados.
-      setAllLocationOptions(all.map(x=>x.location));
+      setAllLocationOptions([...all.map(x=>x.location),...coordinationOptions]);
     }).catch(()=>{
       if(!current)return;
       setLocationOptions([]);setAllLocationOptions([]);
@@ -1163,11 +1166,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   // Si el incidente apunta a un Puesto fuera de los operables (p. ej. con turnos pero aún por configurar), se ofrece igual para no perder la Ubicación precargada.
   const editorInitial=editingIncident??incidentDraft;
   const editorLocations=useMemo(()=>{
-    const postId=editorInitial?.postId;
+    const postId=editorInitial?.postId||editorInitial?.coordinationPostId;
     if(!postId||locationOptions.some(l=>l.postId===postId))return locationOptions;
-    const extra=allLocationOptions.find(l=>l.postId===postId);
+    const extra=allLocationOptions.find(l=>l.postId===postId)??recordCoordinationLocation(editorInitial);
     return extra?[...locationOptions,extra].sort(compareLocations):locationOptions;
-  },[editorInitial?.postId,locationOptions,allLocationOptions]);
+  },[editorInitial?.postId,editorInitial?.coordinationPostId,locationOptions,allLocationOptions]);
   /** Incidente notificado desde cada excepción de VISINT (el más reciente). */
   const visintIncidents=visintLinks;
   /**
@@ -1663,6 +1666,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
               {icon:Building2,label:'Compañía',value:inspected.company||'—'},
               {icon:MapPin,label:'Punto',value:inspected.point||'—'},
               {icon:UserRound,label:inspected.id.startsWith('panic:')?'Agente':'Responsable',value:inspected.responsible||'—'},
+      coordinationError={coordinationError}
               {icon:ShieldCheck,label:'Tipo',value:inspected.trayType?<span className={`tray-tone tray-tone--${typeTone(inspected.type,inspected.trayType)}`}><TypeIcon category={inspected.type} type={inspected.trayType}/>{inspected.trayType}</span>:'—'},
               // La alarma de pánico no lleva «Actualizado»: su Prioridad ocupa ese lugar.
               inspected.id.startsWith('panic:')?casePriority(inspected):{icon:Clock3,label:'Actualizado',value:formatDateTime(inspected.updatedAt)},

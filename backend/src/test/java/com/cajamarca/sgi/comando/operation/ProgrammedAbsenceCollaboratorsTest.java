@@ -40,7 +40,7 @@ class ProgrammedAbsenceCollaboratorsTest {
     private void tables() {
         em.createNativeQuery("create temp table post(id uuid,instance_country_id uuid,point_id uuid,name text) on commit drop").executeUpdate();
         em.createNativeQuery("create temp table assignment_plan(id uuid,instance_country_id uuid,status text) on commit drop").executeUpdate();
-        em.createNativeQuery("create temp table shift_occurrence(id uuid,instance_country_id uuid,post_id uuid,starts_at timestamptz) on commit drop").executeUpdate();
+        em.createNativeQuery("create temp table shift_occurrence(id uuid,instance_country_id uuid,post_id uuid,starts_at timestamptz,coordination_post_id uuid) on commit drop").executeUpdate();
         em.createNativeQuery("create temp table operational_assignment(id uuid,instance_country_id uuid,assignment_plan_id uuid,shift_occurrence_id uuid,employee_id uuid,actual_employee_id uuid,status text) on commit drop").executeUpdate();
         em.createNativeQuery("create temp table employee_operational_snapshot(instance_country_id uuid,employee_id uuid,full_name text,role_code text) on commit drop").executeUpdate();
         addPost(tenant, point, post, "Garita");
@@ -55,7 +55,7 @@ class ProgrammedAbsenceCollaboratorsTest {
         UUID plan = UUID.randomUUID(), shift = UUID.randomUUID();
         em.createNativeQuery("insert into assignment_plan values(:id,:tenant,:status)")
             .setParameter("id", plan).setParameter("tenant", t).setParameter("status", planStatus).executeUpdate();
-        em.createNativeQuery("insert into shift_occurrence values(:id,:tenant,:post,:starts)")
+        em.createNativeQuery("insert into shift_occurrence(id,instance_country_id,post_id,starts_at) values(:id,:tenant,:post,:starts)")
             .setParameter("id", shift).setParameter("tenant", t).setParameter("post", po).setParameter("starts", starts).executeUpdate();
         em.createNativeQuery("insert into operational_assignment values(:id,:tenant,:plan,:shift,:employee,:effective,:status)")
             .setParameter("id", UUID.randomUUID()).setParameter("tenant", t).setParameter("plan", plan)
@@ -99,6 +99,24 @@ class ProgrammedAbsenceCollaboratorsTest {
             assertEquals("Acceso principal", rows.getFirst().postName());
             assertEquals("Ana Ejemplo", rows.getFirst().fullName());
             assertEquals("AGENTE_SEGURIDAD", rows.getFirst().roleCode());
+        });
+    }
+
+    @Test void listsOnlyThePeopleOfTheCoordinationPost() {
+        QuarkusTransaction.requiringNew().run(() -> {
+            tables();
+            em.createNativeQuery("create temp table coordination_post(id uuid,instance_country_id uuid,name text) on commit drop").executeUpdate();
+            UUID supervision = UUID.randomUUID(), monitoring = UUID.randomUUID(), supervisor = UUID.randomUUID(), monitor = UUID.randomUUID();
+            for (UUID id : List.of(supervision, monitoring))
+                em.createNativeQuery("insert into coordination_post values(:id,:tenant,'Puesto')").setParameter("id", id).setParameter("tenant", tenant).executeUpdate();
+            assignment(tenant, supervision, supervisor, null, now.plusSeconds(60), "PUBLISHED", "ASSIGNED");
+            assignment(tenant, monitoring, monitor, null, now.plusSeconds(60), "PUBLISHED", "ASSIGNED");
+            em.createNativeQuery("update shift_occurrence set coordination_post_id=post_id, post_id=null").executeUpdate();
+            assignment(tenant, post, UUID.randomUUID(), null, now.plusSeconds(60), "PUBLISHED", "ASSIGNED");
+            assertEquals(List.of(supervisor), query.listCoordination(tenant, supervision, now).stream().map(OperationResource.CollaboratorRow::employeeId).toList());
+            assertEquals(List.of(monitor), query.listCoordination(tenant, monitoring, now).stream().map(OperationResource.CollaboratorRow::employeeId).toList());
+            assertTrue(query.listCoordination(UUID.randomUUID(), monitoring, now).isEmpty());
+            assertEquals(1, query.list(tenant, point, now).size(), "La consulta del Punto no trae Puestos de Coordinación");
         });
     }
 

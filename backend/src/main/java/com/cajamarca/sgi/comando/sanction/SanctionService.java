@@ -48,10 +48,10 @@ public class SanctionService {
         return s;
     }
 
-    /** Datos de un incidente finalizado en Consola que genera sanción (una por colaborador). */
+    /** Datos de un incidente finalizado en Consola que genera sanción (una por colaborador). Lleva pointId o coordinationPostId. */
     public record IncidentSanction(
         UUID instanceCountryId, UUID incidentId, String incidentCode, List<UUID> employeeIds,
-        Long emitterPersonaId, String emitterUsername, String emitterRole, UUID pointId, UUID postId,
+        Long emitterPersonaId, String emitterUsername, String emitterRole, UUID pointId, UUID postId, UUID coordinationPostId,
         String severity, String description, Long reglamentoId, Instant occurredAt
     ) {}
 
@@ -69,6 +69,7 @@ public class SanctionService {
             SanctionEntity s = base(input.instanceCountryId(), SanctionRules.ORIGIN_INCIDENT, input.incidentId(),
                 employeeId, input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(),
                 input.reglamentoId(), now);
+            s.coordinationPostId = input.coordinationPostId();
             s.emitterPersonaId = input.emitterPersonaId();
             s.emitterUsername = input.emitterUsername();
             approveIfDirect(s, now);

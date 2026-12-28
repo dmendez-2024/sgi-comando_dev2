@@ -31,6 +31,7 @@ public class IncidentEvidenceResource {
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
     @Inject StorageService storage;
+    @Inject IncidentSanctionDeliveryService sanctionDelivery;
     @ConfigProperty(name="sgi.evidence.max-file-bytes") long maxBytes;
 
     @org.jboss.resteasy.reactive.server.ServerExceptionMapper
@@ -73,6 +74,7 @@ public class IncidentEvidenceResource {
     public ObjectNode upload(@PathParam("incidentId") UUID id,@RestForm("section") String section,
                              @RestForm("clientEvidenceId") UUID clientId,@RestForm("file") FileUpload file) throws IOException {
         IncidentNotificationEntity r=visible(id,true);
+        sanctionDelivery.requireNotSanctioned(r);
         String key=field(section),type=target(section);
         if(clientId==null||file==null)throw new BadRequestException("Imagen e identificador son obligatorios");
         if(file.size()<1||file.size()>maxBytes)throw new BadRequestException("La imagen debe tener entre 1 byte y 5 MiB");

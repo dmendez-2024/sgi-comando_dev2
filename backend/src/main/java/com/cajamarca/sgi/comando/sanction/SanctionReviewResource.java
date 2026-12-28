@@ -4,9 +4,11 @@ import com.cajamarca.sgi.comando.common.CountryDayRange;
 import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.console.ConsoleCaseResource;
+import com.cajamarca.sgi.comando.coordination.CoordinationPost;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.operation.ConsolePage;
 import com.cajamarca.sgi.comando.operation.DhoSanctionCatalogAdapter;
+import com.cajamarca.sgi.comando.operation.IncidentNotificationResource;
 import com.cajamarca.sgi.comando.execution.EvidenceObject;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.security.IdentIdentity;
@@ -62,19 +64,29 @@ public class SanctionReviewResource {
                              String comment, Instant createdAt) {}
     public record SanctionDetail(SanctionRow sanction, List<HistoryRow> history) {}
 
+    /** Lugar de la sanción: el Punto y Puesto del cliente o, si es de un supervisor o monitor, su Puesto de Coordinación. */
+    private static final String PLACE = """
+        left join point pt on pt.id=s.point_id and pt.instance_country_id=s.instance_country_id
+        left join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
+        left join coordination_post cp on cp.id=s.coordination_post_id and cp.instance_country_id=s.instance_country_id
+        join lateral (select coalesce(pt.company_id,cp.company_id) as company_id, pt.city,
+            case when cp.id is null then pt.client_name else '%s' end as client_name,
+            case when cp.id is null then pt.name else '%s' end as name,
+            coalesce(po.name,cp.name) as post_name) p on p.company_id is not null
+        left join company co on co.id=p.company_id and co.instance_country_id=s.instance_country_id
+        """.formatted(IncidentNotificationResource.COORDINATION_CLIENT, IncidentNotificationResource.COORDINATION_POINT);
+
     private static final String SELECT = """
         select s.id,s.origin_type,s.origin_id,s.status,s.severity,s.description,s.occurred_at,s.created_at,s.employee_id,
                coalesce(ae.full_name,'Agente sin ficha'),coalesce(se.full_name,s.emitter_username),p.company_id,co.name,p.client_name,p.name,
-               po.name,s.impugnable,s.impugnation_due_at,s.delivery_status,""" + ConsoleCaseResource.userName("s.approved_by").replace("=:t ", "=:tenant ") + """
+               p.post_name,s.impugnable,s.impugnation_due_at,s.delivery_status,""" + ConsoleCaseResource.userName("s.approved_by").replace("=:t ", "=:tenant ") + """
                ,s.approved_at,s.review_comment,
                case when s.origin_type='SUPERVISION' then (select count(*) from supervisor_evaluation_sanction_image i where i.evaluation_id=s.origin_id) else -1 end,
                s.delivery_last_error,s.delivery_attempts,s.delivery_sent_at,
                (s.delivery_status='FAILED' or (s.delivery_status='PENDING' and s.delivery_last_error='AGENT_PERSONA_ID_MISSING')),
                p.city,s.approved_by_role
         from sanction s
-        join point p on p.id=s.point_id and p.instance_country_id=s.instance_country_id
-        left join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
-        left join company co on co.id=p.company_id and co.instance_country_id=s.instance_country_id
+        """ + PLACE + """
         left join employee_operational_snapshot ae on ae.instance_country_id=s.instance_country_id and ae.employee_id=s.employee_id
         left join employee_operational_snapshot se on se.instance_country_id=s.instance_country_id and se.employee_id=s.emitter_employee_id
         where s.instance_country_id=:tenant
@@ -106,7 +118,7 @@ public class SanctionReviewResource {
     /** Valores tal como los muestra la Consola, para la búsqueda de texto de la pestaña Sanciones. */
     /** Como la pantalla: firmes, rechazadas y anuladas al final; dentro de cada grupo, por la fecha del hecho. */
     public static final String CLOSED_LAST = "case when s.status in ('FIRM','REJECTED','ANNULLED') then 1 else 0 end";
-    private static final String HAYSTACK = "concat_ws(' ','SAN-'||upper(left(cast(s.id as text),8)),coalesce(ae.full_name,'Agente sin ficha'),s.description,p.client_name,p.name,po.name,"
+    private static final String HAYSTACK = "concat_ws(' ','SAN-'||upper(left(cast(s.id as text),8)),coalesce(ae.full_name,'Agente sin ficha'),s.description,p.client_name,p.name,p.post_name,"
         + "coalesce(se.full_name,s.emitter_username),co.name)";
 
     /**
@@ -134,7 +146,7 @@ public class SanctionReviewResource {
         eq(where, params, "fCompany", company, "co.name");
         eq(where, params, "fClient", client, "p.client_name");
         eq(where, params, "fPoint", point, "p.name");
-        eq(where, params, "fPost", post, "po.name");
+        eq(where, params, "fPost", post, "p.post_name");
         eq(where, params, "fAgent", agent, "coalesce(ae.full_name,'Agente sin ficha')");
         eq(where, params, "fCity", city, "p.city");
         // Consola › Novedades: las sanciones de un incidente ya se ven en el incidente; se piden solo Supervisión y Sistema.
@@ -165,11 +177,9 @@ public class SanctionReviewResource {
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return List.of();
         @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
-            select distinct co.name, p.client_name, p.name, po.name, coalesce(ae.full_name,'Agente sin ficha'), s.status
+            select distinct co.name, p.client_name, p.name, p.post_name, coalesce(ae.full_name,'Agente sin ficha'), s.status
             from sanction s
-            join point p on p.id=s.point_id and p.instance_country_id=s.instance_country_id
-            left join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
-            left join company co on co.id=p.company_id and co.instance_country_id=s.instance_country_id
+            """ + PLACE + """
             left join employee_operational_snapshot ae on ae.instance_country_id=s.instance_country_id and ae.employee_id=s.employee_id
             where s.instance_country_id=:tenant and p.company_id in (:companies)
             """).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies).getResultList();
@@ -264,10 +274,19 @@ public class SanctionReviewResource {
         SanctionEntity s = SanctionEntity.find("id=?1 and instanceCountryId=?2", id, tenant.instanceCountryId())
             .withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
         if (s == null) throw new NotFoundException("Sanción no encontrada.");
+        scope.requireCompanyForCompanyRoles(companyId(s));
+        return s;
+    }
+
+    private UUID companyId(SanctionEntity s) {
+        if (s.coordinationPostId != null) {
+            CoordinationPost post = CoordinationPost.find("id=?1 and instanceCountryId=?2", s.coordinationPostId, tenant.instanceCountryId()).firstResult();
+            if (post == null) throw new NotFoundException("Puesto de Coordinación no encontrado.");
+            return post.companyId;
+        }
         PointEntity point = PointEntity.find("id=?1 and instanceCountryId=?2", s.pointId, tenant.instanceCountryId()).firstResult();
         if (point == null) throw new NotFoundException("Punto no encontrado.");
-        scope.requireCompanyForCompanyRoles(point.companyId);
-        return s;
+        return point.companyId;
     }
 
     private static void requirePending(SanctionEntity s) {

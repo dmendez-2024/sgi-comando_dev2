@@ -67,20 +67,22 @@ public class AuditResource {
                         when 'INCIDENT' then 'de incidente' else 'del sistema' end else i.code end,
                    case when a.entity_type='SANCTION' then coalesce(ae.full_name,'Agente sin ficha')
                         else coalesce(cast(i.payload_json as jsonb)->>'title','Incidente') end,
-                   coalesce(s.severity,p->>'severity'),co.name,pt.name
+                   coalesce(s.severity,p->>'severity'),co.name,coalesce(pt.name,cp.name)
             from audit_event a
             cross join lateral (select cast(a.payload_json as jsonb) p) j
             left join sanction s on a.entity_type='SANCTION' and s.id=a.entity_id and s.instance_country_id=a.instance_country_id
             left join employee_operational_snapshot ae on ae.instance_country_id=s.instance_country_id and ae.employee_id=s.employee_id
             left join incident_notification i on a.entity_type='INCIDENT' and i.id=a.entity_id and i.instance_country_id=a.instance_country_id
             left join point pt on pt.id=coalesce(s.point_id,i.point_id) and pt.instance_country_id=a.instance_country_id
-            left join company co on co.id=coalesce(pt.company_id,i.company_id) and co.instance_country_id=a.instance_country_id
+            left join coordination_post cp on cp.instance_country_id=a.instance_country_id
+                and cast(cp.id as text)=coalesce(cast(s.coordination_post_id as text),cast(i.payload_json as jsonb)->>'coordinationPostId')
+            left join company co on co.id=coalesce(pt.company_id,cp.company_id,i.company_id) and co.instance_country_id=a.instance_country_id
             where a.instance_country_id=:tenant and a.entity_type in ('SANCTION','INCIDENT')
-              and coalesce(pt.company_id,i.company_id) in (:companies)
+              and coalesce(pt.company_id,cp.company_id,i.company_id) in (:companies)
               and a.occurred_at>=:start and a.occurred_at<:end
               and (cast(:module as varchar) is null or a.entity_type=:module)
               and (not :human or coalesce((p->>'human')::boolean,false))
-              and (cast(:q as varchar) is null or lower(concat_ws(' ',p->>'actor',p->>'comment',i.code,ae.full_name,pt.name)) like :q)
+              and (cast(:q as varchar) is null or lower(concat_ws(' ',p->>'actor',p->>'comment',i.code,ae.full_name,pt.name,cp.name)) like :q)
             order by a.occurred_at desc,a.id desc
             limit 1000
             """)
