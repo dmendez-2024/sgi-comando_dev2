@@ -303,7 +303,7 @@ export function PointDrawConfigPanel({pointId,pointName,clientName,refreshing}:{
       {editable&&<Button variant="primary" size="sm" icon={Plus} onClick={()=>openEditor(null)}>Crear sorteo</Button>}
     </div>
     <div className="cj-draw-groups__body">
-      <p className="cj-draw-groups__help"><Info size={14}/>Cada día, una hora antes del primer turno del grupo, el horario se queda en el puesto y cambia quién lo cubre. Un cambio en el sorteo aplica desde el siguiente día operativo. Al desactivarlo, sus puestos siguen reservados.</p>
+      <p className="cj-draw-groups__help"><Info size={14}/>Cada día, 75 minutos antes del primer turno del grupo, el horario se queda en el puesto y cambia quién lo cubre. Un cambio en el sorteo aplica desde el siguiente día operativo. Al desactivarlo, sus puestos siguen reservados.</p>
       {notice&&<div className="posts-notice" role="status">{notice}</div>}
       {searchable&&<TextInput className="cj-draw-groups__search" label="Buscar sorteo" hideLabel startIcon={Search} value={listQuery} placeholder="Buscar sorteo por nombre" onChange={e=>{setListQuery(e.target.value);setListPage(0)}}/>}
       <DataTable caption="Sorteos de puestos del punto" rows={list.items} getRowId={g=>g.id} emptyMessage={text?'Ningún sorteo coincide con la búsqueda.':'No hay sorteos configurados para este punto.'}

@@ -53,7 +53,7 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
       <Shuffle size={18} aria-hidden="true"/><b>Sorteo</b><span>{label}</span>
     </button>
     {open&&<SidePanel id="position-draw-panel" mode="modal" size="lg" title="Sorteo de puestos" onClose={()=>setOpen(false)}
-      description="El horario se queda en el puesto y cambia quién lo cubre. Se sortea todos los días, una hora antes del primer turno.">
+      description="El horario se queda en el puesto y cambia quién lo cubre. Se sortea todos los días, 75 minutos antes del primer turno.">
     <div className="pdr-card pdr-in-panel position-draw-results">
     <div className="pdr-chips pdr-panel-chips">
       {moved>0&&<span className="pdr-chip ok"><i/>{moved} {moved===1?'agente cambió de puesto':'agentes cambiaron de puesto'}</span>}

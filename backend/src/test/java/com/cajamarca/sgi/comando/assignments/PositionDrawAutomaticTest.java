@@ -68,17 +68,17 @@ class PositionDrawAutomaticTest {
         GroupDto g = tx(() -> groups.create(PointEntity.findById(w.pointA), "Sorteo entre puntos", w.members(), "coord"));
         tx(() -> groups.setEnabled(g.id(), g.version(), true, "Prueba automática", "coord", null));
         try {
-            // Día 2: un minuto a la vez, desde 62 minutos antes del primer turno hasta después de su inicio.
+            // Día 2: un minuto a la vez, desde 77 minutos antes del primer turno hasta después de su inicio.
             LocalDate day2 = day1.plusDays(1);
             Map<UUID, Slot> published = slots(w);
             Map<String, String> plansBefore = plans(w);
             Map<String, Integer> versionsBefore = versions(w);
             List<Integer> fired = new ArrayList<>();
-            for (int before = 62; before >= -5; before--) if (tick(g.id(), day2, before).contains(Outcome.APPLIED)) fired.add(before);
-            assertEquals(List.of(60), fired, "se ejecuta una sola vez, 60 minutos antes del primer turno");
+            for (int before = 77; before >= -5; before--) if (tick(g.id(), day2, before).contains(Outcome.APPLIED)) fired.add(before);
+            assertEquals(List.of(75), fired, "se ejecuta una sola vez, 75 minutos antes del primer turno");
             Map<UUID, Slot> drawn = slots(w);
             assertOnlyTheDayWasDrawn(w, published, drawn, day2);
-            print("Sorteo automático simulado a las 06:00 (primer turno 07:00)", w, published, drawn, day2);
+            print("Sorteo automático simulado a las 05:45 (primer turno 07:00)", w, published, drawn, day2);
             assertEquals(plansBefore, plans(w), "plan, estado y foto publicada iguales");
             versionsBefore.merge(monday(day2).toString(), 1, Integer::sum);
             assertEquals(versionsBefore, versions(w), "queda una versión más en el historial de esa semana, y solo de esa");
@@ -112,7 +112,7 @@ class PositionDrawAutomaticTest {
                 LocalDate day = day1.plusDays(n - 1);
                 Map<UUID, Slot> before = slots(w);
                 List<Outcome> out = new ArrayList<>();
-                for (int minutes : new int[]{61, 60, 59, 45, 31, 30, 29, 1, 0, -60}) out.addAll(tick(g.id(), day, minutes));
+                for (int minutes : new int[]{76, 75, 60, 59, 45, 31, 30, 29, 1, 0, -60}) out.addAll(tick(g.id(), day, minutes));
                 Map<UUID, Slot> after = slots(w);
                 if (position(day1, day) <= 6) {
                     assertEquals(List.of(Outcome.APPLIED), out, "Día " + n);
