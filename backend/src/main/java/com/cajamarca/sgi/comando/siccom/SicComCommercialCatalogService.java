@@ -180,21 +180,31 @@ public class SicComCommercialCatalogService {
     }
 
     Upsert<ClientEntity> client = upsertClient(instanceCountryId, request.client(), request.commercialVersion());
+    // La inactivación comercial cascada: un cliente, servicio o punto INACTIVE deja inactivos todos sus puestos,
+    // igual que el estado efectivo que muestra ServiceOverviewResource.
+    boolean clientInactive = INACTIVE.equals(commercialStatus(request.client().commercialStatus()));
     List<AppliedService> appliedServices = new ArrayList<>();
     for (ServicePayload payload : servicePayloads(request)) {
       Upsert<ServiceEntity> service = upsertService(instanceCountryId, payload.service(), client.value, request.commercialVersion());
+      boolean serviceInactive = clientInactive || INACTIVE.equals(commercialStatus(payload.service().commercialStatus()));
       List<AppliedPoint> appliedPoints = new ArrayList<>();
       Set<UUID> servicesToRefresh = new HashSet<>();
       servicesToRefresh.add(service.value.id);
       for (PointInput pointInput : payload.points()) {
         ResolvedCompany company = resolveCompany(instanceCountryId, pointInput.companyCoreCatalogId());
         PointUpsert point = upsertPoint(instanceCountryId, pointInput, service.value, client.value.name);
+        boolean pointInactive = serviceInactive || INACTIVE.equals(commercialStatus(pointInput.status()));
         if (point.previousServiceId != null) servicesToRefresh.add(point.previousServiceId);
         List<AppliedEntity> appliedPosts = new ArrayList<>();
         for (PostInput postInput : safe(pointInput.posts())) {
+          boolean postInactive = pointInactive || INACTIVE.equals(commercialStatus(postInput.commercialStatus()));
           if (isElectronic(postInput)) {
             Upsert<ElectronicMonitoringDevice> device = upsertElectronicDevice(instanceCountryId, postInput, pointInput, request.client(), point.value, request.commercialVersion());
             applyElectronicShiftSnapshot(instanceCountryId, device.value, postInput, request.commercialVersion(), UPDATED.equals(request.eventType()));
+            if (postInactive) {
+              ElectronicMonitoringShift.update("active=false where instanceCountryId=?1 and deviceId=?2",
+                  instanceCountryId, device.value.id);
+            }
             appliedPosts.add(applied(device.value.code, device.value.sourceCode2, device.value.id, device.action));
           } else {
             PostEntity previous = blank(postInput.code()) ? null : PostEntity.find(
@@ -204,6 +214,7 @@ public class SicComCommercialCatalogService {
                 && !Objects.equals(previous.format, postInput.format());
             Upsert<PostEntity> post = upsertPost(instanceCountryId, postInput, pointInput, request.client(), point.value);
             applyPlanningSnapshot(instanceCountryId, post.value, postInput, request.commercialVersion(), UPDATED.equals(request.eventType()), formatChanged, request.eventId());
+            if (postInactive) releaseInactivePost(instanceCountryId, post.value, request.commercialVersion(), request.eventId());
             appliedPosts.add(applied(post.value.code, postInput.code2(), post.value.id, post.action));
           }
         }
@@ -605,9 +616,25 @@ public class SicComCommercialCatalogService {
     }
   }
 
+  /**
+   * Inactivación comercial efectiva (el puesto, o su punto, servicio o cliente, llegó INACTIVE): apaga las plantillas
+   * y libera los turnos futuros ya generados, igual que un cambio de horario. Sin esto, los turnos publicados de un
+   * puesto inactivo seguían exigiendo relevos, consignas y patrullas en la Consola.
+   */
+  private void releaseInactivePost(UUID instanceCountryId, PostEntity post, String version, String eventId) {
+    PostShiftTemplate.update("active=false where instanceCountryId=?1 and postId=?2", instanceCountryId, post.id);
+    reconcileFutureOccurrences(instanceCountryId, post, version, true, eventId, "Inactivación comercial desde ");
+  }
+
   /** Revisions preserve the published snapshot and old occurrences/assignments, including their original times. */
   private void reconcileFutureOccurrences(UUID instanceCountryId, PostEntity post, String version,
       boolean releaseWholePost, String eventId) {
+    reconcileFutureOccurrences(instanceCountryId, post, version, releaseWholePost, eventId,
+        "Cambio comercial de turno/horario desde ");
+  }
+
+  private void reconcileFutureOccurrences(UUID instanceCountryId, PostEntity post, String version,
+      boolean releaseWholePost, String eventId, String releaseReasonPrefix) {
     LocalDate cutoff = LocalDate.now(OPERATING_ZONE).plusDays(1);
     Instant cutoffInstant = cutoff.atStartOfDay(OPERATING_ZONE).toInstant();
     Map<UUID, PostShiftTemplate> templates = new LinkedHashMap<>();
@@ -671,7 +698,7 @@ public class SicComCommercialCatalogService {
           payload.put("previousAssignmentStatus", assignment.status);
           payload.put("previousAssignment", assignmentHistory(assignment));
           assignment.status = "REMOVED";
-          assignment.reassignmentReason = "Cambio comercial de turno/horario desde " + cutoff;
+          assignment.reassignmentReason = releaseReasonPrefix + cutoff;
           commercialEvent(instanceCountryId, assignment.assignmentPlanId, old, assignment,
               "ASSIGNMENT_RELEASED_FOR_COMMERCIAL_CHANGE", payload);
           changedPlans.add(assignment.assignmentPlanId);
