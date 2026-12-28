@@ -440,6 +440,50 @@ class CommercialScheduleRevisionTest {
         assertEquals(0,PointResponsibilityEntity.count("pointId=?1",other.id));
     }
 
+    /** Un puesto INACTIVE libera sus turnos futuros publicados; sin esto la Consola seguía exigiendo relevos y consignas. */
+    @Test @TestTransaction
+    void inactivatedPostReleasesFutureShiftsAndKeepsTodayAndHistory() {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
+        ShiftOccurrenceEntity tomorrow=occurrence(f,today.plusDays(1),"DAY");
+        ShiftOccurrenceEntity nextWeek=occurrence(f,today.plusDays(8),"NIGHT");
+        String snapshot=f.plans.getFirst().publishedSnapshotJson;
+        PostInput inactive=new PostInput(f.post.code,null,null,null,null,null,"INACTIVE",null,null,null,null,null,null);
+        catalog.apply(new CatalogEventRequest(UUID.randomUUID().toString(),INACTIVATED,tenant.instanceCountryId(),"baja-v1",
+            Instant.now(),f.client,f.service,
+            List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",null,List.of(inactive))),null),"baja");
+        em.flush();
+        assertEquals("INACTIVE",f.post.commercialStatus);
+        assertTrue(current.required); assertEquals("PUBLISHED",assignment(current).status);
+        assertFalse(tomorrow.required); assertEquals("REMOVED",assignment(tomorrow).status);
+        assertTrue(assignment(tomorrow).reassignmentReason.startsWith("Inactivación comercial"));
+        assertFalse(nextWeek.required); assertEquals("REMOVED",assignment(nextWeek).status);
+        assertEquals(0,PostShiftTemplate.count("postId=?1 and active=true",f.post.id));
+        // No nacen celdas de reemplazo y la publicación original no se reescribe.
+        assertNull(active(f,tomorrow.localDate,"DAY"));
+        assertEquals(snapshot,f.plans.getFirst().publishedSnapshotJson);
+        assertEquals("PUBLISHED",f.plans.getFirst().status);
+    }
+
+    /** La inactivación cascada: un punto INACTIVE (igual que servicio o cliente) libera los turnos de sus puestos ACTIVE. */
+    @Test @TestTransaction
+    void inactivatedPointReleasesFutureShiftsOfItsActivePosts() {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
+        ShiftOccurrenceEntity future=occurrence(f,today.plusDays(2),"DAY");
+        PostInput post=new PostInput(f.post.code,null,"Acceso","12/7",BigDecimal.ONE,"I","ACTIVE",null,null,null,null,
+            new RotationInput("7-0",7),List.of(day("07:00","19:00",127),night()));
+        catalog.apply(new CatalogEventRequest(UUID.randomUUID().toString(),INACTIVATED,tenant.instanceCountryId(),"baja-punto-v1",
+            Instant.now(),f.client,f.service,
+            List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","INACTIVE",null,List.of(post))),null),"baja-punto");
+        em.flush();
+        assertEquals("INACTIVE",f.point.status);
+        assertTrue(current.required); assertEquals("PUBLISHED",assignment(current).status);
+        assertFalse(future.required); assertEquals("REMOVED",assignment(future).status);
+        assertEquals(0,PostShiftTemplate.count("postId=?1 and active=true",f.post.id));
+        assertNull(active(f,future.localDate,"DAY"));
+    }
+
     private CatalogEventRequest newPostEvent(Fixture f, String type) {
         PostInput input = new PostInput(null,null,"Puesto nuevo","12/7",BigDecimal.ONE,"I","ACTIVE",null,null,null,null,
                 new RotationInput("7-0",7),List.of(day("07:00","19:00",127),night()));

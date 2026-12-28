@@ -34,7 +34,7 @@ SGI busca `personaId` en la Instancia-País vigente. Resuelve la compañía con 
 
 La baja, sus comprobantes y los cambios operacionales se confirman en una sola transacción. Se inactiva al empleado y se cierra la membresía a la fecha efectiva. La liberación reutiliza el servicio de inactivación para asignaciones que todavía comienzan después del procesamiento; no elimina ejecuciones históricas. Si hay una membresía posterior a la salida o un estado ACTIVE de fuente más reciente, solo se registra la baja histórica y se preserva el empleo posterior.
 
-El dashboard cuenta renuncias/despidos con `dueToPointClosure=false`; las bajas por cierre y las antiguas de tipo `POINT_CLOSURE` se excluyen. El denominador existente del indicador no cambia.
+La tarjeta Rotación de personal del Dashboard suma todas las bajas registradas. Las clasifica en renuncias y despidos (con `dueToPointClosure=false`), cierres (`dueToPointClosure=true` o las antiguas de tipo `POINT_CLOSURE`) y otras. Las bajas por cierre sí cuentan en el total. La fórmula completa está en `docs/DASHBOARD_INDICADORES.md`.
 
 ## Reenvíos, employee-events y correcciones
 

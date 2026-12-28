@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState, type ChangeEvent, type ReactNode} from 'react';
+import {useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode} from 'react';
 import {
   AlertTriangle, CalendarClock, CheckCircle2, CircleAlert, ClipboardCheck, Clock3,
   FileText, ImagePlus, Info, MapPin, OctagonAlert, Save, Send, ShieldAlert,
@@ -17,7 +17,10 @@ export type IncidentCategory='SERVICE'|'SECURITY'|'ADMINISTRATIVE';
 export type IncidentSeverity='INFORMATIVE'|'MINOR'|'MODERATE'|'MAJOR'|'CRITICAL';
 export type IncidentLifecycle='DRAFT'|'FINALIZED';
 export type AttachmentMeta={id:string;name:string;size:number;type:string;stored?:boolean;file?:File};
-export type LocationOption={clientId:string;client:string;pointId:string;point:string;postId:string;postCode:string;post:string;companyId:string|null;company:string;companyCode:string;city:string};
+export type CoordinationType='SUPERVISION'|'MONITORING';
+export type LocationOption={clientId:string;client:string;pointId:string;point:string;postId:string;postCode:string;post:string;companyId:string|null;company:string;companyCode:string;city:string;
+  /** Puesto de Coordinación: no tiene Cliente ni Punto y solo registra inasistencias (reasignar y sancionar). */
+  coordination?:CoordinationType};
 type IncidentCatalogType={id:string;name:string};
 type IncidentCatalogSubcategory={id:string;name:string;incidentTypes:IncidentCatalogType[]};
 type IncidentCatalogCategory={id:string;systemKey:string;name:string;subcategories:IncidentCatalogSubcategory[]};
@@ -80,6 +83,10 @@ export type IncidentRecord={
   sanctionEventId?:string;
   sanctionDeliveryAttempts?:number;
   sanctionSentAt?:string;
+  /** Puesto de Coordinación (Supervisión o Monitoreo): el servidor lo guarda en lugar de Cliente, Punto y Puesto. */
+  coordinationPostId?:string;
+  coordinationPostCode?:string;
+  coordinationType?:CoordinationType;
   absenceMode:''|'PROGRAMMED'|'EFFECTIVE';
   targetShiftId:string;
   targetShiftLabel:string;
@@ -98,10 +105,33 @@ type Props={
   locations:LocationOption[];
   locationsLoading:boolean;
   locationsError:string;
+  /** No se pudo cargar la lista de puestos de Coordinación; los clientes sí. */
+  coordinationError?:boolean;
   onRetryLocations:()=>void;
   onCancel:()=>void;
   onSave:(record:IncidentRecord,keepEditing?:boolean)=>Promise<IncidentRecord>;
 };
+
+/** «Coordinación» en las listas de Ubicación: los mismos textos de Asignaciones. */
+const COORDINATION_CLIENT_ID='coordinacion';
+export const coordinationLocation=(x:{id:string;code:string;name:string;postType:CoordinationType;companyId:string;company:string;companyCode:string}):LocationOption=>({
+  clientId:COORDINATION_CLIENT_ID,client:'Coordinación',pointId:`${COORDINATION_CLIENT_ID}:${x.companyId}`,point:'Puestos de Coordinación',
+  postId:x.id,postCode:x.code,post:x.name,companyId:x.companyId,company:x.company,companyCode:x.companyCode,city:'',coordination:x.postType});
+/** Ubicación guardada de un incidente de Coordinación: sirve aunque su Puesto ya no esté activo y no salga en la lista. */
+export const recordCoordinationLocation=(record?:IncidentRecord|null):LocationOption|null=>record?.coordinationPostId?coordinationLocation({
+  id:record.coordinationPostId,code:record.coordinationPostCode??'',name:record.post,postType:record.coordinationType??'SUPERVISION',
+  companyId:record.companyId??'',company:record.company,companyCode:record.companyCode}):null;
+/** Del servidor al formulario: las listas necesitan los ids de Coordinación en Cliente, Punto y Puesto. */
+const withCoordinationIds=(record:IncidentRecord):IncidentRecord=>{
+  const location=recordCoordinationLocation(record);
+  return location?{...record,clientId:location.clientId,pointId:location.pointId,postId:location.postId}:record;
+};
+const isCoordination=(record:IncidentRecord)=>record.clientId===COORDINATION_CLIENT_ID;
+/** Del formulario al servidor: el Puesto de Coordinación viaja en su propio campo. */
+const withoutCoordinationIds=(record:IncidentRecord):IncidentRecord=>isCoordination(record)
+  ?{...record,clientId:'',pointId:'',postId:'',coordinationPostId:record.postId??''}:{...record,coordinationPostId:''};
+const COORDINATION_TYPE_LABEL:Record<CoordinationType,string>={SUPERVISION:'Supervisión',MONITORING:'Monitoreo'};
+const COORDINATION_ABSENCE_HINT='En los puestos de Coordinación solo se registran inasistencias: elija en Incidente «Inasistencia programada» o «Inasistencia efectiva».';
 
 type UpcomingShift={assignmentId:string;shiftId:string;startsAt:string;endsAt:string;shiftName?:string|null;postCode:string;postName:string};
 type ReplacementCandidate={employeeId:string;fullName:string;roleCode:string;mobilePhone?:string|null;group:number;lastPoint:string;lastPost:string;upcoming?:UpcomingShift[]};
@@ -168,9 +198,10 @@ function reconcileCatalog(record:IncidentRecord,catalog:IncidentCatalog):Inciden
   };
 }
 
-export default function IncidentNotificationPanel({initial,nextCode,locations,locationsLoading,locationsError,onRetryLocations,onCancel,onSave}:Props){
+export default function IncidentNotificationPanel({initial,nextCode,locations,locationsLoading,locationsError,coordinationError,onRetryLocations,onCancel,onSave:saveRecord}:Props){
+  const onSave=async(record:IncidentRecord,keepEditing?:boolean)=>withCoordinationIds(await saveRecord(withoutCoordinationIds(record),keepEditing));
   const [form,setForm]=useState<IncidentRecord>(()=>{
-    const start:IncidentRecord=initial?{...emptyRecord(nextCode),...(initial.id?{}:{sanctionImages:[]}),...structuredClone(initial)}:{...emptyRecord(nextCode),sanctionImages:[]};
+    const start:IncidentRecord=initial?withCoordinationIds({...emptyRecord(nextCode),...(initial.id?{}:{sanctionImages:[]}),...structuredClone(initial)}):{...emptyRecord(nextCode),sanctionImages:[]};
     // Incidente nuevo que llega precargado como Inasistencia efectiva.
     return !start.id&&absenceModeFromIncidentType(start.incidentType)==='EFFECTIVE'?withEffectiveAbsenceSanction(start):start;
   });
@@ -219,15 +250,24 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     return ()=>{current=false};
   },[form.sanction]);
 
+  /** Decisión de sanción que había antes de pasar a Coordinación, para reponerla al volver a un cliente. */
+  const sanctionBefore=useRef<boolean|null>(null);
+  /** Se abrió un incidente de Coordinación ya finalizado. */
+  const reopened=initial?.status==='FINALIZED'&&!!initial.coordinationPostId;
+  /** Puesto de Coordinación: tiene sus propias consultas de personas, turnos y reemplazos. */
+  const coordination=isCoordination(form);
   useEffect(()=>{
     const mode=absenceModeFromIncidentType(form.incidentType);
     const effectiveAbsence=mode==='EFFECTIVE';
-    if(!form.pointId||effectiveAbsence&&!form.postId){setCollaborators([]);setCollaboratorsError('');setCollaboratorsLoading(false);return;}
+    if(!form.pointId||(effectiveAbsence||coordination)&&!form.postId||coordination&&!mode){setCollaborators([]);setCollaboratorsError('');setCollaboratorsLoading(false);return;}
     let current=true;
     setCollaborators([]);
     setCollaboratorsLoading(true);
     setCollaboratorsError('');
-    const request=effectiveAbsence
+    const request=coordination
+      ?api.operationCoordinationAbsenceOptions(form.postId!,effectiveAbsence?'effective':'programmed').then(rows=>effectiveAbsence
+        ?(rows as EffectiveAbsenceCollaborator[]).map(person=>({...person,lastAt:person.startsAt,source:'CURRENT_EFFECTIVE_SHIFT' as const})):rows as CollaboratorRow[])
+      :effectiveAbsence
       ?api.operationEffectiveAbsenceOptions(form.pointId,form.postId!).then(rows=>(rows as EffectiveAbsenceCollaborator[]).map(person=>({...person,lastAt:person.startsAt,source:'CURRENT_EFFECTIVE_SHIFT' as const})))
       :mode==='PROGRAMMED'?api.operationProgrammedAbsenceOptions(form.pointId) as Promise<CollaboratorRow[]>
       :api.operationCollaborators(form.pointId) as Promise<CollaboratorRow[]>;
@@ -235,7 +275,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
       .catch(()=>{if(current)setCollaboratorsError(effectiveAbsence?'No se pudo cargar la asignación vigente del Puesto.':mode==='PROGRAMMED'?'No se pudieron cargar los colaboradores con turnos futuros publicados.':'No se pudo cargar el personal de este Punto.')})
       .finally(()=>{if(current)setCollaboratorsLoading(false)});
     return ()=>{current=false};
-  },[form.pointId,form.postId,form.incidentType,collaboratorsRefresh]);
+  },[form.pointId,form.postId,form.incidentType,coordination,collaboratorsRefresh]);
 
   /**
    * Inasistencia efectiva: el turno a cubrir es el de la persona ausente. Un Puesto puede tener varios turnos
@@ -246,19 +286,24 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   /** Inasistencia programada: los "próximos dos turnos" son los de la persona ausente, no otros simultáneos del Puesto. */
   const absentEmployeeId=absenceModeFromIncidentType(form.incidentType)==='PROGRAMMED'&&form.collaboratorIds.length===1
     ?form.collaboratorIds[0]:undefined;
+  const coverageOptions=(shiftId?:string,employeeId?:string)=>coordination?api.operationCoordinationCoverageOptions(form.postId!,shiftId,employeeId)
+    :api.operationCoverageOptions(form.pointId!,form.postId!,shiftId,employeeId);
   useEffect(()=>{
-    if(!form.pointId||!form.postId||form.coverageAssignmentId){setCoverage(null);setCoverageError('');setCoverageLoading(false);return;}
+    if(!form.pointId||!form.postId||form.coverageAssignmentId||coordination&&!absenceModeFromIncidentType(form.incidentType)){setCoverage(null);setCoverageError('');setCoverageLoading(false);return;}
     let current=true;
     setCoverage(null);setCoverageLoading(true);setCoverageError('');
-    void api.operationCoverageOptions(form.pointId,form.postId,absentShiftId,absentEmployeeId).then(value=>{if(current)setCoverage(value as CoverageOptions)})
+    void coverageOptions(absentShiftId,absentEmployeeId).then(value=>{if(current)setCoverage(value as CoverageOptions)})
       .catch(()=>{if(current)setCoverageError('No se pudieron consultar los turnos y agentes de este Puesto.')})
       .finally(()=>{if(current)setCoverageLoading(false)});
     return ()=>{current=false};
-  },[form.pointId,form.postId,form.coverageAssignmentId,absentShiftId,absentEmployeeId,coverageRefresh]);
+  },[form.pointId,form.postId,form.incidentType,form.coverageAssignmentId,absentShiftId,absentEmployeeId,coverageRefresh]);
 
-  const clients=useMemo(()=>Array.from(new Map(locations.map(x=>[x.clientId,{id:x.clientId,name:x.client}])).values()),[locations]);
-  const points=useMemo(()=>Array.from(new Map(locations.filter(x=>x.clientId===form.clientId).map(x=>[x.pointId,{id:x.pointId,name:x.point}])).values()),[locations,form.clientId]);
-  const posts=useMemo(()=>locations.filter(x=>x.pointId===form.pointId).map(x=>({id:x.postId,name:`${x.postCode} - ${x.post}`})),[locations,form.pointId]);
+  /** El incidente de un caso de un cliente (novedad, incumplimiento o VISINT) no puede pasar a Coordinación. */
+  const fromClientCase=!!(form.operationalReportId||form.nonComplianceId||form.visintReviewId);
+  /** «Coordinación» va primero: no es un cliente y entre cientos de nombres no se encuentra. */
+  const clients=useMemo(()=>Array.from(new Map([...locations.filter(x=>x.coordination&&!fromClientCase),...locations.filter(x=>!x.coordination)].map(x=>[x.clientId,{id:x.clientId,name:x.client}])).values()),[locations,fromClientCase]);
+  const points=useMemo(()=>Array.from(new Map(locations.filter(x=>x.clientId===form.clientId).map(x=>[x.pointId,{id:x.pointId,name:x.coordination?`${x.company} · ${x.point}`:x.point}])).values()),[locations,form.clientId]);
+  const posts=useMemo(()=>locations.filter(x=>x.pointId===form.pointId).map(x=>({id:x.postId,name:`${x.postCode?`${x.postCode} - `:''}${x.post}${x.coordination?` · ${COORDINATION_TYPE_LABEL[x.coordination]}`:''}`})),[locations,form.pointId]);
   const categories=catalog?.categories??[];
   const selectedCategory=categories.find(item=>item.id===form.categoryCatalogId);
   const subcategories=selectedCategory?.subcategories??[];
@@ -269,6 +314,8 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   const coverageApplied=!!form.coverageAssignmentId;
   const collaboratorLocked=coverageApplied&&form.collaboratorIds.length===1;
 
+  /** Cargo que cubre el Puesto de Coordinación elegido. */
+  const coordinationPeople=locations.find(x=>x.postId===form.postId)?.coordination==='MONITORING'?'Monitores':'Supervisores';
   const selectedLocation=useMemo(()=>locations.find(x=>x.clientId===form.clientId&&x.pointId===form.pointId&&(form.postId?x.postId===form.postId:true)),[locations,form.clientId,form.pointId,form.postId]);
   const targetShift=absenceMode==='EFFECTIVE'?coverage?.currentShift:coverage?.nextShifts.find(x=>x.id===form.targetShiftId);
   const replacementCandidates=(targetShift?.candidates??[]).filter(person=>!form.collaboratorIds.includes(person.employeeId));
@@ -283,12 +330,17 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
   function patch<K extends keyof IncidentRecord>(key:K,value:IncidentRecord[K]){setForm(prev=>({...prev,[key]:value}));}
   function chooseCategory(value:string){const selected=categories.find(item=>item.id===value);if(!selected)return;setForm(prev=>({...prev,categoryCatalogId:selected.id,category:selected.systemKey as IncidentCategory,categoryName:selected.name,subcategoryCatalogId:'',subcategory:'',incidentTypeCatalogId:'',incidentType:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));}
-  function chooseClient(value:string){const loc=locations.find(x=>x.clientId===value);setForm(prev=>({...prev,clientId:value,client:loc?.client??'',pointId:'',point:'',postId:'',post:'',collaboratorIds:[],collaboratorNames:[],companyId:'',company:'',companyCode:'',city:'',replacementEmployeeId:'',replacementEmployeeName:'',targetShiftId:'',targetShiftLabel:''}));}
+  function chooseClient(value:string){const loc=locations.find(x=>x.clientId===value);const entering=!!loc?.coordination;
+    if(entering&&!coordination)sanctionBefore.current=form.sanction;
+    // En Coordinación solo la Inasistencia efectiva propone sanción (igual que con un agente); lo demás empieza en «No».
+    const effective=absenceModeFromIncidentType(form.incidentType)==='EFFECTIVE';
+    const sanction=effective||entering===coordination||form.sanctionEventId?form.sanction:entering?false:sanctionBefore.current??true;
+    setForm(prev=>({...prev,sanction,clientId:value,client:loc?.client??'',pointId:'',point:'',postId:'',post:'',collaboratorIds:[],collaboratorNames:[],companyId:'',company:'',companyCode:'',city:'',replacementEmployeeId:'',replacementEmployeeName:'',targetShiftId:'',targetShiftLabel:''}));}
   function choosePoint(value:string){
     const loc=locations.find(x=>x.clientId===form.clientId&&x.pointId===value);
     setForm(prev=>({...prev,pointId:value,point:loc?.point??'',postId:'',post:'',collaboratorIds:[],collaboratorNames:[],companyId:loc?.companyId??'',company:loc?.company??'',companyCode:loc?.companyCode??'',city:loc?.city??'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));
   }
-  function choosePost(value:string){const loc=locations.find(x=>x.pointId===form.pointId&&x.postId===value);setForm(prev=>({...prev,postId:value,post:loc?.post??'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',...(absenceModeFromIncidentType(prev.incidentType)==='EFFECTIVE'?{collaboratorIds:[],collaboratorNames:[]}:{})}));}
+  function choosePost(value:string){const loc=locations.find(x=>x.pointId===form.pointId&&x.postId===value);setForm(prev=>({...prev,postId:value,post:loc?.post??'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',...(absenceModeFromIncidentType(prev.incidentType)==='EFFECTIVE'||isCoordination(prev)?{collaboratorIds:[],collaboratorNames:[]}:{})}));}
   function toggleCollaborator(person:CollaboratorRow){
     setError(previous=>previous===COVERAGE_COLLABORATOR_ERROR?'':previous);
     setForm(prev=>{
@@ -311,7 +363,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     const selected=incidentTypes.find(item=>item.id===value);const mode=absenceModeFromIncidentType(selected?.name??'');
     setForm(prev=>{
       const next:IncidentRecord={...prev,incidentTypeCatalogId:selected?.id??'',incidentType:selected?.name??'',absenceMode:mode,targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',...(mode==='EFFECTIVE'?{collaboratorIds:[],collaboratorNames:[]}:{})};
-      return mode==='EFFECTIVE'?withEffectiveAbsenceSanction(next):next;
+      return mode==='EFFECTIVE'?withEffectiveAbsenceSanction(next):isCoordination(next)&&!next.sanctionEventId?{...next,sanction:false}:next;
     });
   }
   function chooseSeverity(value:string){const selected=severities.find(item=>item.id===value);if(!selected)return;setForm(prev=>({...prev,severityCatalogId:selected.id,severity:selected.systemKey as IncidentSeverity,severityName:selected.name}));}
@@ -340,6 +392,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     if(!form.incidentTypeCatalogId)return 'Seleccione el tipo de incidente.';
     if(!form.severityCatalogId)return 'Seleccione una criticidad.';
     if(!form.client||!form.point)return 'Cliente y Punto son obligatorios.';
+    if(coordination&&!absenceMode)return COORDINATION_ABSENCE_HINT;
     if(absenceMode&&form.collaboratorIds.length!==1)return COVERAGE_COLLABORATOR_ERROR;
     if(absenceMode==='PROGRAMMED'&&!coverageApplied){
       if(collaboratorsLoading)return 'Espere a que se carguen los colaboradores con turnos futuros publicados.';
@@ -365,13 +418,14 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     if(saving)return;
     setError('');
     if(absenceMode&&form.collaboratorIds.length>1){setError(COVERAGE_COLLABORATOR_ERROR);return;}
+    if(coordination&&!form.postId){setError('Seleccione el Puesto de Coordinación.');return;}
     if(status==='FINALIZED'){const validation=validateFinal();if(validation){setError(validation);return;}}
     // Antes de finalizar con cobertura se vuelve a consultar el plan: si el turno o el agente elegidos ya no están, se avisa y se refresca la lista.
     const targetId=absenceMode==='EFFECTIVE'?coverage?.currentShift?.id:form.targetShiftId;
     if(status==='FINALIZED'&&absenceMode&&!coverageApplied&&targetId&&form.pointId&&form.postId){
       setSaving(true);
       try{
-        const fresh=await api.operationCoverageOptions(form.pointId,form.postId,absenceMode==='EFFECTIVE'?absentShiftId:undefined,absenceMode==='PROGRAMMED'?absentEmployeeId:undefined) as CoverageOptions;
+        const fresh=await coverageOptions(absenceMode==='EFFECTIVE'?absentShiftId:undefined,absenceMode==='PROGRAMMED'?absentEmployeeId:undefined) as CoverageOptions;
         const shift=[...(fresh.currentShift?[fresh.currentShift]:[]),...fresh.nextShifts].find(x=>x.id===targetId);
         if(!shift||(form.replacementEmployeeId&&!shift.candidates.some(person=>person.employeeId===form.replacementEmployeeId))){
           setCoverage(fresh);
@@ -395,9 +449,13 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
       if(pending){
         // Persist the draft first; a failed upload must never finalize or lose the selected files.
         const withoutNew=Object.fromEntries(IMAGE_SECTIONS.filter(([,key])=>working[key]).map(([,key])=>[key,(working[key]??[]).filter(x=>!x.file)]));
-        const draft=await onSave({...working,status:coverageApplied?'FINALIZED':'DRAFT',...withoutNew},true);
-        working={...working,...draft,descriptionImages:working.descriptionImages,resolutionImages:working.resolutionImages,sanctionImages:working.sanctionImages};
-        setForm(working);
+        // Coordinación ya finalizada y sin reemplazo aplicado: no vuelve a borrador. Las fotos se suben a lo ya guardado y los cambios van juntos en el último
+        // guardado, así una sanción nueva no sale a RRHH antes de tener su evidencia.
+        if(!reopened||coverageApplied){
+          const draft=await onSave({...working,status:coverageApplied?'FINALIZED':'DRAFT',...withoutNew},true);
+          working={...working,...draft,descriptionImages:working.descriptionImages,resolutionImages:working.resolutionImages,sanctionImages:working.sanctionImages};
+          setForm(working);
+        }
         for(const [section,key] of IMAGE_SECTIONS){
           for(const item of working[key]??[])if(item.file){
             const stored:AttachmentMeta=await api.uploadIncidentImage(working.id,section,item.id,item.file);
@@ -437,7 +495,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
       <section className="csl-incident-section"><SectionTitle step="4" title="Criticidad"/><div className="csl-severity-grid">{severities.map(item=>{const meta=severityMeta(item.systemKey);return <button key={item.id} type="button" className={`${meta.tone} ${form.severityCatalogId===item.id?'selected':''}`} aria-pressed={form.severityCatalogId===item.id} disabled={catalogLoading||!!catalogError} onClick={()=>chooseSeverity(item.id)}><span className="csl-severity-icon" aria-hidden="true">{meta.icon}</span><strong>{item.name}</strong><i className="csl-severity-dot" aria-hidden="true"/></button>})}</div></section>
 
-      <section className="csl-incident-section"><SectionTitle step="5" title="Ubicación"/>{locationsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{locationsError}<button type="button" onClick={onRetryLocations}>Reintentar</button></div>}<div className="csl-incident-grid two"><Field label="Cliente *"><SearchableSelect ariaLabel="Cliente" value={form.clientId??''} disabled={coverageApplied||locationsLoading||!!locationsError} onChange={chooseClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:locationsLoading?'Cargando clientes…':locationsError?'Clientes no disponibles':clients.length?'Seleccione cliente':'No hay clientes en su alcance'},...clients.map(x=>({value:x.id,label:x.name}))]}/></Field><Field label="Punto *"><SearchableSelect ariaLabel="Punto" value={form.pointId??''} disabled={coverageApplied||!form.clientId||locationsLoading||!!locationsError} onChange={choosePoint} searchPlaceholder="Buscar punto…" options={[{value:'',label:form.clientId?'Seleccione punto':'Seleccione cliente primero'},...points.map(x=>({value:x.id,label:x.name}))]}/></Field></div><Field label={absenceMode?'Puesto *':'Puesto (opcional)'}><SearchableSelect ariaLabel="Puesto" value={form.postId??''} disabled={coverageApplied||!form.pointId||locationsLoading||!!locationsError} onChange={choosePost} searchPlaceholder="Buscar puesto…" options={[{value:'',label:'Todos / No aplica'},...posts.map(x=>({value:x.id,label:x.name}))]}/></Field></section>
+      <section className="csl-incident-section"><SectionTitle step="5" title="Ubicación"/>{locationsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{locationsError}<button type="button" onClick={onRetryLocations}>Reintentar</button></div>}{!locationsError&&!locationsLoading&&coordinationError&&<div className="csl-inline-empty"><AlertTriangle size={17}/>No se pudieron cargar los puestos de Coordinación.<button type="button" onClick={onRetryLocations}>Reintentar</button></div>}<div className="csl-incident-grid two"><Field label="Cliente *"><SearchableSelect ariaLabel="Cliente" value={form.clientId??''} disabled={coverageApplied||locationsLoading||!!locationsError} onChange={chooseClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:locationsLoading?'Cargando clientes…':locationsError?'Clientes no disponibles':clients.length?'Seleccione cliente':'No hay clientes en su alcance'},...clients.map(x=>({value:x.id,label:x.name}))]}/></Field><Field label="Punto *"><SearchableSelect ariaLabel="Punto" value={form.pointId??''} disabled={coverageApplied||!form.clientId||locationsLoading||!!locationsError} onChange={choosePoint} searchPlaceholder="Buscar punto…" options={[{value:'',label:form.clientId?'Seleccione punto':'Seleccione cliente primero'},...points.map(x=>({value:x.id,label:x.name}))]}/></Field></div><Field label={absenceMode||coordination?'Puesto *':'Puesto (opcional)'}><SearchableSelect ariaLabel="Puesto" value={form.postId??''} disabled={coverageApplied||!form.pointId||locationsLoading||!!locationsError} onChange={choosePost} searchPlaceholder="Buscar puesto…" options={[{value:'',label:coordination?'Seleccione el puesto':'Todos / No aplica'},...posts.map(x=>({value:x.id,label:x.name}))]}/></Field>{coordination&&!absenceMode&&<p className="csl-incident-hint">{COORDINATION_ABSENCE_HINT}</p>}</section>
 
       <section className="csl-incident-section"><SectionTitle step="6" title="Colaboradores involucrados"/>
         {/* Con la cobertura aplicada, el ausente es el que se reemplazó en Asignaciones: ya no se cambia desde el incidente. */}
@@ -445,7 +503,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
           <div className="csl-current-shift"><Users size={16}/>{form.collaboratorNames[0]||'Colaborador registrado'}</div>
           <p className="csl-incident-hint">No se puede cambiar: la cobertura ya se aplicó en Asignaciones.</p>
         </>:<>
-        <p className="csl-incident-hint">{absenceMode==='EFFECTIVE'?'Solo se muestran las personas efectivamente asignadas ahora al turno en curso del Puesto seleccionado.':absenceMode==='PROGRAMMED'?'Solo personas asignadas a turnos futuros publicados en este Punto durante los próximos 14 días. Cada persona aparece una sola vez, con su turno más próximo.':'Personas con actividad confirmada en los últimos 14 días o con turnos publicados en este Punto hasta los próximos 14 días. Cada persona aparece una sola vez.'}</p>
+        <p className="csl-incident-hint">{absenceMode==='EFFECTIVE'?'Solo se muestran las personas efectivamente asignadas ahora al turno en curso del Puesto seleccionado.':absenceMode==='PROGRAMMED'?`Solo personas asignadas a turnos futuros publicados en este ${coordination?'Puesto':'Punto'} durante los próximos 14 días. Cada persona aparece una sola vez, con su turno más próximo.`:coordination?'Se mostrarán al elegir el tipo de inasistencia.':'Personas con actividad confirmada en los últimos 14 días o con turnos publicados en este Punto hasta los próximos 14 días. Cada persona aparece una sola vez.'}</p>
         <div className="csl-collaborator-list">
           {form.pointId&&(absenceMode?<RadioGroup label="Colaborador involucrado" hideLabel name="incident-coverage-collaborator" variant="card" required
             help="Seleccione un solo colaborador: la persona que será reemplazada."
@@ -457,7 +515,8 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
             :collaborators.map(person=><Checkbox key={person.employeeId} className={form.collaboratorIds.includes(person.employeeId)?'selected':''} label={person.fullName} checked={form.collaboratorIds.includes(person.employeeId)} onChange={()=>toggleCollaborator(person)} description={<>{person.roleCode||'Personal'} · {collaboratorActivityLabel(person.source)}: {fmtDate(person.lastAt)} · {person.postName}</>}/>))}
           {form.pointId&&collaboratorsLoading&&<div className="csl-inline-empty"><Users size={17}/>{absenceMode==='EFFECTIVE'?'Cargando la asignación vigente del Puesto…':'Cargando colaboradores del Punto…'}</div>}
           {form.pointId&&collaboratorsError&&<div className="csl-inline-empty"><AlertTriangle size={17}/>{collaboratorsError}<button type="button" onClick={()=>setCollaboratorsRefresh(value=>value+1)}>Reintentar</button></div>}
-          {form.pointId&&!collaboratorsLoading&&!collaboratorsError&&!collaborators.length&&<div className="csl-inline-empty"><Users size={17}/>{absenceMode==='EFFECTIVE'?'No hay personal asignado al turno en curso de este Puesto.':absenceMode==='PROGRAMMED'?'No hay colaboradores asignados a turnos futuros publicados en este Punto durante los próximos 14 días.':'No hay actividad confirmada ni turnos publicados para este Punto en el período consultado.'}</div>}
+          {coordination&&absenceMode&&!form.postId&&<div className="csl-inline-empty"><MapPin size={17}/>Seleccione el Puesto de Coordinación para ver a sus personas.</div>}
+          {form.pointId&&(!coordination||form.postId&&absenceMode)&&!collaboratorsLoading&&!collaboratorsError&&!collaborators.length&&<div className="csl-inline-empty"><Users size={17}/>{absenceMode==='EFFECTIVE'?'No hay personal asignado al turno en curso de este Puesto.':absenceMode==='PROGRAMMED'?`No hay colaboradores asignados a turnos futuros publicados en este ${coordination?'Puesto':'Punto'} durante los próximos 14 días.`:'No hay actividad confirmada ni turnos publicados para este Punto en el período consultado.'}</div>}
           {!form.pointId&&<div className="csl-inline-empty"><MapPin size={17}/>Seleccione Cliente y Punto para obtener la lista.</div>}
         </div>
         </>}
@@ -478,25 +537,26 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='PROGRAMMED'&&coverage?.futureShiftAllowed===false&&<div className="csl-inline-empty"><AlertTriangle size={17}/>Su perfil no puede cubrir turnos futuros desde Consola.</div>}
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='PROGRAMMED'&&coverage?.futureShiftAllowed!==false&&<Field label="Turno a cubrir *"><SearchableSelect ariaLabel="Turno a cubrir" value={form.targetShiftId} onChange={chooseShift} showSearch={false} options={[{value:'',label:coverage?.nextShifts.length?'Seleccione turno':absentEmployeeId?'El colaborador no tiene turnos publicados en este Puesto':'No hay próximos turnos registrados'},...(coverage?.nextShifts.map((shift,index)=>({value:shift.id,label:fmtShift(shift,index===0?'Siguiente turno':'Segundo turno')}))??[])]}/></Field>}
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='EFFECTIVE'&&<div className="csl-current-shift"><Clock3 size={16}/>{coverage?.currentShiftAllowed===false?'Su perfil solo puede cubrir turnos futuros.':coverage?.currentShift?fmtShift(coverage.currentShift,'Turno en curso'):'No hay un turno en curso registrado para este Puesto.'}</div>}
-        {!coverageApplied&&<div className="csl-reassignment-title"><UserCheck size={17}/><div><strong>Agentes Disponibles para Reasignación</strong><small>Prelación: mismo Puesto <PathArrow/> mismo Punto <PathArrow/> misma Compañía.</small></div></div>}
+        {!coverageApplied&&<div className="csl-reassignment-title"><UserCheck size={17}/><div><strong>{coordination?`${coordinationPeople} Disponibles para Reasignación`:'Agentes Disponibles para Reasignación'}</strong><small>{coordination?`Solo ${coordinationPeople.toLowerCase()} de la misma Compañía.`:<>Prelación: mismo Puesto <PathArrow/> mismo Punto <PathArrow/> misma Compañía.</>}</small></div></div>}
         {!coverageApplied&&targetShift&&!!replacementCandidates.length&&<TextInput className="csl-candidate-search" label="Buscar agente disponible" hideLabel startIcon={Search}
           value={candidateQuery} onChange={event=>setCandidateQuery(event.target.value)} placeholder="Buscar por nombre, rol, contacto o Puesto…"
           help={candidateQuery.trim()?`${visibleCandidates.length} de ${replacementCandidates.length} agentes`:undefined}
           end={candidateQuery?<button type="button" aria-label="Limpiar búsqueda de agentes" title="Limpiar" onClick={()=>setCandidateQuery('')}><X size={15}/></button>:undefined}/>}
         {!coverageApplied&&<div className="csl-candidate-list">
           {targetShift&&visibleCandidates.map(person=><button type="button" key={person.employeeId} className={form.replacementEmployeeId===person.employeeId?'selected':''} onClick={()=>chooseReplacement(person)}>
-            <span className={`rank rank-${person.group}`}>{person.group}</span><div><strong>{person.fullName}</strong>
+            {coordination?<span className="rank"><UserCheck size={14} aria-hidden="true"/></span>:<span className={`rank rank-${person.group}`}>{person.group}</span>}<div><strong>{person.fullName}</strong>
             <small>{person.roleCode}</small>
             <small className="candidate-contact"><b>Contacto:</b> {person.mobilePhone?.trim()||'Sin contacto registrado'}</small>
             {!!person.upcoming?.length&&<small className="candidate-upcoming">Asignado {person.upcoming.map(u=>`${new Date(u.startsAt).toLocaleDateString('es-EC',{weekday:'long',day:'numeric',month:'short'})}${u.shiftName?` · ${u.shiftName}`:''} · Puesto: ${u.postCode} - ${u.postName}`).join(' | ')}</small>}
             <small>{[person.upcoming?.length?'Adelanto':'Libre',person.group===1?`mismo Puesto (${person.lastPost})`:person.group===2?`mismo Punto (${person.lastPost})`:person.lastPoint?`último Punto: ${person.lastPoint}`:''].filter(Boolean).join(' · ')}</small></div><i/>
           </button>)}
           {form.postId&&!coverageLoading&&!coverageError&&!targetShift&&<div className="csl-inline-empty"><CalendarClock size={17}/>{absenceMode==='PROGRAMMED'?'Seleccione un turno para consultar disponibilidad.':'No hay turno en curso para este Puesto.'}</div>}
-          {targetShift&&!replacementCandidates.length&&<div className="csl-inline-empty"><Users size={17}/>No hay agentes libres según las asignaciones publicadas y las indisponibilidades registradas.</div>}
+          {targetShift&&!replacementCandidates.length&&<div className="csl-inline-empty"><Users size={17}/>{coordination?`No hay otros ${coordinationPeople.toLowerCase()} libres en esta Compañía para este turno, según las asignaciones publicadas y las indisponibilidades registradas.`:'No hay agentes libres según las asignaciones publicadas y las indisponibilidades registradas.'}</div>}
           {targetShift&&!!replacementCandidates.length&&!visibleCandidates.length&&<div className="csl-inline-empty"><Users size={17}/>Ningún agente coincide con la búsqueda.</div>}
         </div>}
         {selectedAdvance&&<div className="csl-inline-empty candidate-advance-warning" role="status"><AlertTriangle size={17}/>Se quitará su turno futuro ({selectedAdvance.upcoming!.map(u=>`${u.postCode} - ${u.postName}${u.shiftName?`, ${u.shiftName}`:''}`).join('; ')}). Quedará libre y se registrará como adelanto de turno.</div>}
         {!coverageApplied&&<p className="csl-incident-hint">{absenceMode==='EFFECTIVE'?'Puede registrar la inasistencia efectiva sin reemplazo. Si selecciona el agente marcado, vuelva a hacer clic para quitarlo; si elige un agente, se aplicará la cobertura en Asignaciones.':'Disponibilidad calculada para el turno a cubrir y el turno previo, con asignaciones publicadas e indisponibilidades registradas. Al finalizar, la cobertura se aplicará en Asignaciones.'}</p>}
+        {!coverageApplied&&coordination&&coordinationPeople==='Monitores'&&absenceMode==='EFFECTIVE'&&<p className="csl-incident-hint">Al finalizar, el monitor reemplazado pierde en ese momento el acceso que tiene por su turno y lo recibe el reemplazo.</p>}
       </section>}
 
       <section className="csl-incident-section csl-resolution-section"><SectionTitle step={absenceMode?'9':'8'} title="Resolución *"/><Textarea label="Resolución" hideLabel value={form.resolution} onChange={e=>patch('resolution',e.target.value)} placeholder="Detalle cómo se resolvió o gestionó el incidente…"/><ImagePicker label="Evidencia de resolución" items={form.resolutionImages} onAdd={e=>addImages('resolutionImages',e)} onRemove={id=>removeImage('resolutionImages',id)}/></section>
@@ -516,7 +576,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
       {error&&<div className="csl-incident-error"><AlertTriangle size={16}/>{error}</div>}
     </div>
 
-    <div className="csl-incident-footer"><button type="button" className="draft" disabled={saving||coverageApplied||catalogLoading||!!catalogError} onClick={()=>void submit('DRAFT')}><Save size={16}/>{saving?'Guardando…':'Guardar borrador'}</button><button type="button" className="finalize" disabled={saving||catalogLoading||!!catalogError} onClick={()=>void submit('FINALIZED')}><Send size={16}/>{initial?.status==='FINALIZED'?'Guardar finalizado':'Finalizar'}</button></div>
+    <div className="csl-incident-footer"><button type="button" className="draft" disabled={saving||coverageApplied||reopened||catalogLoading||!!catalogError} onClick={()=>void submit('DRAFT')}><Save size={16}/>{saving?'Guardando…':'Guardar borrador'}</button><button type="button" className="finalize" disabled={saving||catalogLoading||!!catalogError} onClick={()=>void submit('FINALIZED')}><Send size={16}/>{initial?.status==='FINALIZED'?'Guardar finalizado':'Finalizar'}</button></div>
   </aside>
 }
 

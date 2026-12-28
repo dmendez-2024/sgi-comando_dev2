@@ -23,8 +23,11 @@ public class SanctionEntity extends PanacheEntityBase {
     @Column(name = "emitter_employee_id") public UUID emitterEmployeeId;
     @Column(name = "emitter_persona_id") public Long emitterPersonaId;
     @Column(name = "emitter_username", nullable = false, length = 160) public String emitterUsername;
-    @Column(name = "point_id", nullable = false) public UUID pointId;
+    /** Punto del cliente; null cuando la sanción es de un Puesto de Coordinación. */
+    @Column(name = "point_id") public UUID pointId;
     @Column(name = "post_id") public UUID postId;
+    /** Puesto de Coordinación (Supervisión o Monitoreo), en lugar del Punto. */
+    @Column(name = "coordination_post_id") public UUID coordinationPostId;
     @Column(nullable = false, length = 10) public String severity;
     @Column(nullable = false, length = 500) public String description;
     @Column(name = "occurred_at", nullable = false) public Instant occurredAt;

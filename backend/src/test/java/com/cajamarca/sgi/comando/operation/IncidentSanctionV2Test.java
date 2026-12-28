@@ -60,6 +60,22 @@ class IncidentSanctionV2Test {
         assertThrows(BadRequestException.class, () -> service.deliverIfRequired(incident, body("LOW")));
     }
 
+    /** El envío anterior a DHO no admite un Puesto de Coordinación; con el registro de sanciones apagado se rechaza con el motivo. */
+    @Test
+    void aCoordinationPostNeedsTheSanctionRegistry() {
+        IncidentSanctionDeliveryService service = service();
+        service.settings = new SanctionSettings() {
+            @Override public boolean dhoV2Enabled(UUID instance) { return false; }
+        };
+        IncidentNotificationEntity incident = finalizedIncident();
+        incident.pointId = null;
+        ObjectNode body = body("LOW").put("coordinationPostId", UUID.randomUUID().toString());
+        BadRequestException error = assertThrows(BadRequestException.class, () -> service.deliverIfRequired(incident, body));
+        assertTrue(error.getMessage().contains("registro de sanciones"), error.getMessage());
+        service.deliverIfRequired(incident, body.put("sanction", false));
+        assertEquals("NOT_REQUIRED", incident.sanctionDeliveryStatus);
+    }
+
     @Test
     void incidentWithoutSanctionNeedsNothing() {
         IncidentSanctionDeliveryService service = service();
@@ -112,6 +128,10 @@ class IncidentSanctionV2Test {
         ObjectNode incoming = previous.deepCopy().put("sanctionSeverity", "HIGH");
         assertThrows(BadRequestException.class, () -> service.requireQueuedSanctionUnchanged(incident, previous, incoming));
         assertDoesNotThrow(() -> service.requireQueuedSanctionUnchanged(incident, previous, previous.deepCopy()));
+        // Tampoco el Puesto de Coordinación de la persona sancionada.
+        previous.put("coordinationPostId", UUID.randomUUID().toString());
+        assertThrows(BadRequestException.class, () -> service.requireQueuedSanctionUnchanged(incident, previous,
+            previous.deepCopy().put("coordinationPostId", UUID.randomUUID().toString())));
     }
 
     @Test

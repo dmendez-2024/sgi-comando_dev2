@@ -66,6 +66,71 @@ class ReassignmentAvailabilityTest {
         assertTrue(events.stream().allMatch(e->"reassignment-test".equals(e.actorUsername)&&e.occurredAt!=null));
     }
 
+    /** Consola › Notificar Incidente: el turno en curso de un Puesto de Monitoreo o de Supervisión pasa a otra persona del mismo cargo. */
+    @Test @TestTransaction
+    void laConsolaReasignaPuestosDeMonitoreoYDeSupervision() {
+        for(String type:List.of("MONITORING","SUPERVISION")) {
+            Fixture f=fixture(today()); AssignmentResource r=resource(f); r.coverageRolePolicy=permiso();
+            CoordinationPost post=CoordinationPost.findById(f.shift.coordinationPostId); UUID route=null;
+            if("SUPERVISION".equals(type)) {
+                post.postType=type; route=publishedRoute(post); f.shift.supervisionRouteId=route;
+                for(var person:List.of(f.original,f.replacement)) person.roleCode="Supervisor de Seguridad";
+            } else f.third.roleCode="Supervisor de Seguridad";
+            em.flush();
+            try { assertEquals(f.replacement.employeeId,r.assignCoordinationCoverage(post.id,f.shift.id,f.replacement.employeeId,"Consola · Inasistencia efectiva · INC-1").effectiveEmployeeId(),type); }
+            catch(jakarta.ws.rs.WebApplicationException e){fail(type+": "+e.getResponse().getEntity());}
+            assertEquals(f.original.employeeId,f.assignment.employeeId,"La publicación original no cambia");
+            assertEquals(f.replacement.employeeId,f.assignment.effectiveEmployeeId());
+            assertEquals("REASSIGNED",f.assignment.status);
+            assertEquals(route,f.shift.supervisionRouteId,"El turno conserva su Ruta");
+            // Repetir el guardado no crea otra reasignación.
+            r.assignCoordinationCoverage(post.id,f.shift.id,f.replacement.employeeId,"Consola · Inasistencia efectiva · INC-1");
+            assertEquals(1,AssignmentEventEntity.count("assignmentId=?1 and eventType='REASSIGNMENT_CREATED'",f.assignment.id));
+            // Otro cargo no puede cubrirlo: un monitor en Supervisión ni un supervisor en Monitoreo.
+            assertEquals(409,assertThrows(jakarta.ws.rs.WebApplicationException.class,
+                    ()->r.assignCoordinationCoverage(post.id,f.shift.id,f.third.employeeId,"Consola · Inasistencia efectiva · INC-1")).getResponse().getStatus(),type);
+            assertEquals(f.replacement.employeeId,f.assignment.effectiveEmployeeId());
+        }
+    }
+
+    @Test @TestTransaction
+    void laConsolaRechazaUnTurnoDeOtroPuestoTerminadoOFueraDeLaCompania() {
+        Fixture f=fixture(today()); AssignmentResource r=resource(f); r.coverageRolePolicy=permiso(); UUID post=f.shift.coordinationPostId;
+        assertThrows(jakarta.ws.rs.BadRequestException.class,()->r.assignCoordinationCoverage(f.overlap.coordinationPostId,f.shift.id,f.replacement.employeeId,"Consola"));
+        assertThrows(jakarta.ws.rs.BadRequestException.class,()->r.assignCoordinationCoverage(null,f.shift.id,f.replacement.employeeId,"Consola"));
+        r.operationalScope=new com.cajamarca.sgi.comando.territory.OperationalScopeService(){@Override public void requireCompanyForCompanyRoles(UUID id){throw new jakarta.ws.rs.ForbiddenException();}};
+        assertThrows(jakarta.ws.rs.ForbiddenException.class,()->r.assignCoordinationCoverage(post,f.shift.id,f.replacement.employeeId,"Consola"));
+        AssignmentResource again=resource(f); again.coverageRolePolicy=permiso();
+        f.plan.status="DRAFT"; em.flush();
+        assertEquals(409,assertThrows(jakarta.ws.rs.WebApplicationException.class,()->again.assignCoordinationCoverage(post,f.shift.id,f.replacement.employeeId,"Consola")).getResponse().getStatus());
+        f.plan.status="PUBLISHED"; f.shift.startsAt=Instant.now().minusSeconds(7200); f.shift.endsAt=Instant.now().minusSeconds(60); em.flush();
+        assertEquals(409,assertThrows(jakarta.ws.rs.WebApplicationException.class,()->again.assignCoordinationCoverage(post,f.shift.id,f.replacement.employeeId,"Consola")).getResponse().getStatus());
+        assertEquals(f.original.employeeId,f.assignment.effectiveEmployeeId());
+    }
+
+    private static com.cajamarca.sgi.comando.operation.IncidentCoverageRolePolicy permiso() {
+        return new com.cajamarca.sgi.comando.operation.IncidentCoverageRolePolicy(){
+            @Override public void requireCurrentShiftPermission(){} @Override public void requireFutureShiftPermission(){}
+        };
+    }
+    private UUID publishedRoute(CoordinationPost post) {
+        String suffix=UUID.randomUUID().toString().substring(0,8);
+        var client=new com.cajamarca.sgi.comando.operations.ClientEntity(); client.instanceCountryId=tenant.instanceCountryId(); client.code="CL-"+suffix;
+        client.name="Cliente"; client.commercialStatus="ACTIVE"; client.sourceSystem="TEST"; client.persist();
+        var service=new com.cajamarca.sgi.comando.operations.ServiceEntity(); service.instanceCountryId=tenant.instanceCountryId(); service.code="SE-"+suffix;
+        service.name="Servicio"; service.clientId=client.id; service.clientName=client.name; service.commercialStatus="ACTIVE";
+        service.configStatus="TO_CONFIGURE"; service.sourceSystem="TEST"; service.persist();
+        var point=new com.cajamarca.sgi.comando.operations.PointEntity(); point.instanceCountryId=tenant.instanceCountryId(); point.serviceId=service.id;
+        point.code="PT-"+suffix; point.name="Punto"; point.clientName=client.name; point.city="Guayaquil"; point.province="Guayas";
+        point.status="ACTIVE"; point.operationalAssignmentStatus="PENDING"; point.persist();
+        var route=new com.cajamarca.sgi.comando.coordination.SupervisionRoute(); route.id=UUID.randomUUID(); route.instanceCountryId=tenant.instanceCountryId();
+        route.seriesId=route.id; route.coordinationPostId=post.id; route.code="RU-"+suffix; route.name="Ruta"; route.versionNo=1;
+        route.status="ACTIVE"; route.updatedByUsername="test"; route.persist();
+        var stop=new com.cajamarca.sgi.comando.coordination.SupervisionRoutePoint(); stop.instanceCountryId=tenant.instanceCountryId(); stop.routeId=route.id;
+        stop.pointId=point.id; stop.sortOrder=1; stop.pointCodeSnapshot=point.code; stop.pointNameSnapshot=point.name; stop.persist();
+        return route.id;
+    }
+
     /** Paso como se lee: tipo, quién, agente, agente anterior, motivo. */
     private static String line(AssignmentHistory.Step s){return s.kind()+"|"+s.actor()+"|"+s.agentName()+"|"+s.previousAgentName()+(s.sameAgent()?" (el mismo)":"")+"|"+s.reason();}
     private static List<String> lines(List<AssignmentHistory.Step> steps){return steps.stream().map(ReassignmentAvailabilityTest::line).toList();}

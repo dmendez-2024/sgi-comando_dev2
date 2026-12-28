@@ -203,6 +203,10 @@ export const api={
  incidentEvidenceImage:(id:string,photoId:string)=>binaryRequest(`/api/v1/incidents/${encodeURIComponent(id)}/evidences/${encodeURIComponent(photoId)}/content`),
  uploadIncidentImage:(id:string,section:'description'|'resolution'|'sanction',clientEvidenceId:string,file:File)=>{const data=new FormData();data.append('section',section);data.append('clientEvidenceId',clientEvidenceId);data.append('file',file);return multipartRequest<any>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`,data)},
  operationCoverageOptions:(pointId:string,postId:string,shiftId?:string,employeeId?:string)=>request<any>(`/api/operation/points/${encodeURIComponent(pointId)}/coverage-options?postId=${encodeURIComponent(postId)}${shiftId?`&shiftId=${encodeURIComponent(shiftId)}`:''}${employeeId?`&employeeId=${encodeURIComponent(employeeId)}`:''}`),
+ /** Puestos de Coordinación (Supervisión y Monitoreo) para reasignar desde Consola: no tienen Cliente ni Punto. */
+ operationCoordinationPosts:()=>request<any[]>('/api/operation/coordination-posts'),
+ operationCoordinationAbsenceOptions:(id:string,mode:'programmed'|'effective')=>request<any[]>(`/api/operation/coordination-posts/${encodeURIComponent(id)}/${mode}-absence-options`),
+ operationCoordinationCoverageOptions:(id:string,shiftId?:string,employeeId?:string)=>request<any>(`/api/operation/coordination-posts/${encodeURIComponent(id)}/coverage-options?${new URLSearchParams({...(shiftId?{shiftId}:{}),...(employeeId?{employeeId}:{})})}`),
  operationExecution:(id:string)=>request<any>(`/api/operation/executions/${encodeURIComponent(id)}`),
  operationEvidenceImage:(id:string)=>binaryRequest(`/api/operation/evidences/${encodeURIComponent(id)}/content`),
  operationStandardImage:(executionId:string,standardId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/standards/${encodeURIComponent(standardId)}`),

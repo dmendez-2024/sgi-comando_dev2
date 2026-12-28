@@ -34,7 +34,12 @@ export type VisintException={
   sanctionStatus?:string|null;
   /** Página de la Consola: incidente más reciente notificado desde la excepción (null si no tiene). */
   incident?:{id:string;code:string;status:string;sanction?:boolean|null}|null;
+  /** El mismo relevo se registró tarde: un solo caso, con las fotos y la tardanza en una fila y una sola decisión. */
+  late?:LateRelief|null;
 };
+/** Relevo registrado tarde. incident: el emitido (o en borrador) desde la tardanza; previous: faltas ya gestionadas de otros agentes del turno. */
+export type LateRelief={caseId:string;code:string;expectedFrom:string;expectedTo:string|null;detail:string;
+  previous?:{incidentId:string;code:string;employeeName:string}[]|null;incident?:{id:string;code:string;status:string;sanctionStatus?:string|null}|null};
 export type ReliefObservation={reviewId:string;executionId:string;validationType:VisintException['validationType'];name:string;reasonCode:string|null;
   matchScore:number|null;matchThreshold:number;simulated:boolean;executedAt:string;reviewedAt:string;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
 export type RoundCheckpoint={reviewId:string;executionId:string;name:string;matchScore:number|null;matchThreshold:number|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
@@ -45,6 +50,10 @@ export type CheckpointDecision='CONFIRMED'|'DISMISSED';
 export const roundTitle=(round:PatrolRound)=>{const n=round.checkpoints.length;return `${round.name} · ${n} ${n===1?'hito no cumple':'hitos no cumplen'}`};
 /** Observaciones del relevo cuando hay más de una; con una sola, el caso se muestra como siempre. */
 export const reliefGroup=(x:VisintException)=>(x.relief?.length??0)>1?x.relief!:null;
+/** Fotos que se listan una por una: las del relevo con varias o, si además se registró tarde, también la única. */
+export const reliefPhotos=(x:VisintException)=>reliefGroup(x)??(x.late&&x.relief?.length?x.relief:null);
+/** Motivos del caso: cada foto observada y, si se registró tarde, la tardanza. */
+export const reliefReasons=(x:VisintException)=>(x.relief?.length??0)+(x.late?1:0);
 export const reliefGroupTitle=(items:ReliefObservation[])=>`Relevo con ${items.length} observaciones de VISINT`;
 /** Resultado en una frase: motivo y, si se compara con una referencia, la coincidencia. */
 export const observationText=(o:ReliefObservation)=>`${reasonLabel(o.reasonCode,o.validationType)}${o.validationType==='UNIFORM'?'':` · ${pct(o.matchScore)} de coincidencia (umbral ${pct(o.matchThreshold)})`}${o.simulated?' · VISINT simulado':''}`;
@@ -89,10 +98,14 @@ export function VisintResult({item}:{item:VisintException}){
 }
 
 /** Relevo con varias observaciones: cada una con su resultado y sus fotos. La decisión es una sola, abajo. */
-export function ReliefObservations({items,renderEvidence}:{items:ReliefObservation[];renderEvidence:(executionId:string)=>ReactNode}){
-  return <section className="vis-round" aria-label="Observaciones de VISINT">
-    <div className="vis-round__head"><div><h4>Observaciones de VISINT</h4><p>Revise todas: la decisión es una sola para el relevo.</p></div></div>
+export function ReliefObservations({items,late,renderEvidence}:{items:ReliefObservation[];late?:LateRelief|null;renderEvidence:(executionId:string)=>ReactNode}){
+  return <section className="vis-round" aria-label={late?'Observaciones del relevo':'Observaciones de VISINT'}>
+    <div className="vis-round__head"><div><h4>{late?'Observaciones del relevo':'Observaciones de VISINT'}</h4><p>Revise todas: la decisión es una sola para el relevo.</p></div></div>
     <ol className="vis-round__list">
+      {late&&<li className="vis-round__item">
+        <div className="vis-round__row"><div className="vis-round__name"><strong>Registrado tarde</strong><span>El turno empezaba {fmt(late.expectedFrom)}. {late.detail}</span></div>
+          {late.incident&&late.incident.status!=='DRAFT'&&<span className="vis-round__badge is-fail">Incidente {late.incident.code}</span>}</div>
+      </li>}
       {items.map(o=><li key={o.reviewId} className="vis-round__item">
         <div className="vis-round__row"><div className="vis-round__name"><strong>{o.name}</strong><span>{observationText(o)}</span></div>
           {o.monitorDecision&&<span className={`vis-round__badge ${o.monitorDecision==='CONFIRMED'?'is-fail':'is-ok'}`}>{o.monitorDecision==='CONFIRMED'?'No cumple':'Sí cumple'}</span>}</div>
@@ -166,6 +179,9 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
 }){
   const pending=!item.monitorDecision;
   const round=item.patrol;
+  // La tardanza del mismo relevo ya tiene su incidente: el caso se cierra con ese y no se genera otro.
+  const late=item.late?.incident;
+  const issuedLate=late&&late.status!=='DRAFT'&&(!sanctionIncident||sanctionIncident.status==='DRAFT')?late:null;
   const failing=round?confirmedCheckpoints(round).length:0;
   const kinds=phraseKinds(round,decisions);
   return <>
@@ -177,12 +193,14 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
       </div>
       :<label className="nov-modal-field"><h4 style={{margin:'0 0 8px',fontSize:15,fontWeight:700,color:'var(--cj-text)'}}>Gestión del monitorista</h4><span>Comentario de revisión</span>
         <div className={`nov-readonly-copy${item.monitorComment?'':' empty'}`}>{item.monitorComment||'Sin revisión registrada.'}</div></label>}
-    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: marque cada hito como «Cumple» o «No cumple», escriba el comentario y guarde la decisión de la ronda.':reliefGroup(item)?`Pendiente: una sola decisión para las ${reliefGroup(item)!.length} observaciones. Marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).`:'Pendiente: marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).'}</span></div>}
+    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: marque cada hito como «Cumple» o «No cumple», escriba el comentario y guarde la decisión de la ronda.':reliefReasons(item)>1?`Pendiente: una sola decisión para las ${reliefReasons(item)} observaciones del relevo. Marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).`:'Pendiente: marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).'}</span></div>}
     {item.monitorDecision==='CONFIRMED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>{round?`No cumple: la ronda tiene ${failing} ${failing===1?'hito que no cumple':'hitos que no cumplen'}`:'No cumple: acción correctiva registrada'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='DISMISSED'&&<div className="nov-publication discarded"><XCircle size={16}/><span>{round?'Sí cumple: la ronda cumple, alerta cerrada':'Sí cumple: alerta cerrada'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
-    {item.monitorDecision==='CONFIRMED'&&(sanctionIncident
+    {item.monitorDecision==='CONFIRMED'&&(issuedLate
+      ?<div className="nov-publication finalized"><Gavel size={16}/><span>Confirmada: incidente {issuedLate.code}, emitido por registrar el relevo tarde.</span></div>
+      :sanctionIncident
       ?<div className="nov-publication finalized"><Gavel size={16}/><span>{item.consoleStatus==='CONFIRMED'?'Confirmada: ':'Falta notificar el incidente '}{item.consoleStatus==='CONFIRMED'?'incidente':`(${sanctionIncident.status==='DRAFT'?'borrador':sanctionIncident.status.toLowerCase()})`} {sanctionIncident.code}{sanctionIncident.status==='FINALIZED'?' (finalizado)':''}{sanctionIncident.sanction?' con sanción':' sin sanción'}.</span></div>
-      :editable&&<div className="nov-publication discarded"><Gavel size={16}/><span>Para confirmarla, genere el incidente: pasa a Confirmada con o sin sanción («¿Genera sanción?»).</span></div>)}
+      :editable&&<div className="nov-publication discarded"><Gavel size={16}/><span>{late?.status==='DRAFT'?`Para confirmarla, continúe el incidente ${late.code}.`:'Para confirmarla, genere el incidente: pasa a Confirmada con o sin sanción («¿Genera sanción?»).'}</span></div>)}
     {error&&<div className="nov-modal-error"><AlertTriangle size={15}/>{error}</div>}
   </>;
 }

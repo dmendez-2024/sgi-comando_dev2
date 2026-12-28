@@ -19,20 +19,26 @@ public class ConsoleReassignmentResource {
     @Inject ConsoleCoverageResource coverage;
 
     static final String SELECT_FROM = """
-        select 'rea-'||a.id::text id, sh.id shift_id, p.id post_id, coalesce(nullif(p.code,''),'—') post_code, coalesce(nullif(p.name,''),'—') post,
-          coalesce(nullif(pt.name,''),'—') point, coalesce(nullif(pt.client_name,''),'—') client, coalesce(nullif(co.name,''),'—') company,
+        select 'rea-'||a.id::text id, sh.id shift_id, coalesce(p.id,cp.id) post_id, coalesce(nullif(p.code,''),nullif(cp.code,''),'—') post_code,
+          coalesce(nullif(p.name,''),nullif(cp.name,''),'—') post,
+          case when cp.id is not null then 'Puestos de Coordinación' else coalesce(nullif(pt.name,''),'—') end point,
+          case when cp.id is not null then 'Coordinación' else coalesce(nullif(pt.client_name,''),'—') end client, coalesce(nullif(co.name,''),'—') company,
           coalesce(nullif(pt.city,''),'—') city, coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'—') shift_code, sh.starts_at, sh.ends_at,
-          coalesce(nullif(btrim(e.full_name),''),'Reemplazo sin ficha') responsible, 'REEMPLAZO' state,
-          'Reemplazo de '||coalesce(nullif(btrim(o.full_name),''),'agente sin ficha')||' sin cobertura confirmada: falta el relevo del reemplazo.' detail
+          coalesce(nullif(btrim(e.full_name),''),'Reemplazo sin ficha') responsible,
+          case when cp.post_type='MONITORING' then 'REEMPLAZO_MONITOREO' else 'REEMPLAZO' end state,
+          case when cp.post_type='MONITORING' then 'Reemplazo'||coalesce(' de '||nullif(btrim(o.full_name),''),'')||' en Monitoreo: se muestra hasta que termine el turno.'
+            else 'Reemplazo de '||coalesce(nullif(btrim(o.full_name),''),'agente sin ficha')||' sin cobertura confirmada: falta el relevo del reemplazo.' end detail
         from operational_assignment a
         join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
-        join post p on p.id=sh.post_id and p.instance_country_id=sh.instance_country_id
-        join point pt on pt.id=p.point_id and pt.instance_country_id=p.instance_country_id
-        left join company co on co.id=pt.company_id and co.instance_country_id=pt.instance_country_id
+        left join post p on p.id=sh.post_id and p.instance_country_id=sh.instance_country_id
+        left join point pt on pt.id=p.point_id and pt.instance_country_id=p.instance_country_id
+        left join coordination_post cp on cp.id=sh.coordination_post_id and cp.instance_country_id=sh.instance_country_id
+        left join company co on co.id=coalesce(pt.company_id,cp.company_id) and co.instance_country_id=a.instance_country_id
         join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id and ap.status in ('PUBLISHED','CLOSED')
         left join employee_operational_snapshot e on e.instance_country_id=a.instance_country_id and e.employee_id=a.actual_employee_id
         left join employee_operational_snapshot o on o.instance_country_id=a.instance_country_id and o.employee_id=a.employee_id
         where a.instance_country_id=:tenant and a.status<>'REMOVED' and sh.required and sh.ends_at>:now
+          and (pt.id is not null or (cp.id is not null and a.status='REASSIGNED'))
           and a.actual_employee_id is not null and a.actual_employee_id is distinct from a.employee_id
           and coalesce(a.reassignment_reason,'') not in ('Sorteo automático de puestos','SERVICE_RETURN_TO_COORDINATION')
           and coalesce(a.reassignment_reason,'') not like 'Cambio comercial%'
@@ -43,7 +49,7 @@ public class ConsoleReassignmentResource {
                                  @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                  @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
                                  @QueryParam("responsible") String responsible, @QueryParam("when") String when) {
-        return coverage.query(SELECT_FROM + when(when), offset, limit, query, company, client, city, point, post, responsible);
+        return coverage.query(SELECT_FROM + when(when), "coalesce(pt.company_id,cp.company_id)", offset, limit, query, company, client, city, point, post, responsible);
     }
 
     /**

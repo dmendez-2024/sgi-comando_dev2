@@ -9,12 +9,14 @@ import com.cajamarca.sgi.comando.outbox.OutboxEvent;
 import com.cajamarca.sgi.comando.sanction.SanctionService;
 import com.cajamarca.sgi.comando.security.IdentIdentity;
 import com.cajamarca.sgi.comando.settings.SanctionSettings;
+import com.cajamarca.sgi.comando.territory.MonitorShiftScope;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -40,6 +42,7 @@ public class IncidentSanctionDeliveryService {
     @Inject DhoSanctionCatalogAdapter dhoCatalogAdapter;
     @Inject SanctionService sanctions;
     @Inject AuditLog audit;
+    @Inject MonitorShiftScope currentUser;
     private static final java.util.List<String> INCIDENT_DECISIONS =
         java.util.List.of("INCIDENT_SANCTION_DECIDED", "INCIDENT_NO_SANCTION");
     /**
@@ -63,6 +66,9 @@ public class IncidentSanctionDeliveryService {
         }
         if (incident.sanctionEventId != null) return;
         if (settings.dhoV2Enabled(incident.instanceCountryId)) { registerInSanctionRegistry(incident, body); return; }
+        // El envío anterior no pasa por el registro de sanciones: solo admite el Punto de un cliente.
+        if (!text(body, "coordinationPostId").isEmpty())
+            throw new BadRequestException("La sanción de un Puesto de Coordinación necesita el registro de sanciones, que está apagado. Elija «No» en Sanción.");
 
         Long emitterPersonaId = IdentIdentity.personaId(identity);
         if (emitterPersonaId == null || emitterPersonaId <= 0)
@@ -167,6 +173,7 @@ public class IncidentSanctionDeliveryService {
         details.put("incidentCode", incident.code);
         details.put("pointId", incident.pointId);
         details.put("companyId", incident.companyId);
+        if (!text(body, "coordinationPostId").isEmpty()) details.put("coordinationPostId", text(body, "coordinationPostId"));
         if (sanction) {
             details.put("severity", text(body, "sanctionSeverity").toUpperCase(Locale.ROOT));
             details.put("collaborators", body.path("collaboratorIds").size());
@@ -188,10 +195,15 @@ public class IncidentSanctionDeliveryService {
         String severity = text(body, "sanctionSeverity").toUpperCase(Locale.ROOT);
         if (!Set.of("LOW", "MEDIUM", "HIGH").contains(severity))
             throw new BadRequestException("Seleccione la criticidad de la sanción (Leve, Media o Grave).");
-        if (incident.pointId == null) throw new BadRequestException("Seleccione el Punto del incidente para registrar la sanción.");
+        // IncidentNotificationResource ya validó el Puesto de Coordinación y lo quita si el incidente tiene Punto.
+        UUID coordinationPostId = incident.pointId != null || text(body, "coordinationPostId").isEmpty() ? null : UUID.fromString(text(body, "coordinationPostId"));
+        if (incident.pointId == null && coordinationPostId == null)
+            throw new BadRequestException("Seleccione el Punto del incidente para registrar la sanción.");
         List<UUID> selected = collaboratorIds(body.path("collaboratorIds"));
         long known = EmployeeOperationalSnapshot.count("instanceCountryId=?1 and employeeId in ?2", incident.instanceCountryId, selected);
         if (known != selected.size()) throw new BadRequestException("Un colaborador seleccionado ya no existe en el catálogo de empleados.");
+        if (includesCurrentUser(incident.instanceCountryId, selected))
+            throw new BadRequestException("No puede sancionarse a sí mismo. Si corresponde una sanción, pida a otra persona que registre el incidente.");
         String description = text(body, "sanctionDescription");
         if (description.length() > 500) description = description.substring(0, 500);
         long rawReglamentoId = body.path("sanctionReglamentoId").asLong(0);
@@ -201,11 +213,27 @@ public class IncidentSanctionDeliveryService {
         sanctions.createFromIncident(new SanctionService.IncidentSanction(
             incident.instanceCountryId, incident.id, incident.code, selected,
             IdentIdentity.personaId(identity), incident.updatedBy == null ? incident.createdBy : incident.updatedBy,
-            "CONSOLA", incident.pointId, incident.postId, severity, description, reglamentoId,
+            "CONSOLA", incident.pointId, incident.postId, coordinationPostId, severity, description, reglamentoId,
             incident.createdAt == null ? Instant.now() : incident.createdAt));
         incident.sanctionEventId = stableEventId(body, incident.id);
         incident.sanctionDeliveryStatus = "NOT_REQUIRED";
         LOG.infof("incident_sanction_registered incident=%s severity=%s employees=%d", incident.id, severity, selected.size());
+    }
+
+    /** Un monitor sancionado sigue usando la Consola: no puede cambiar el incidente ni la evidencia de su propia sanción. */
+    public void requireNotSanctioned(IncidentNotificationEntity incident) {
+        if (incident.sanctionEventId == null) return;
+        JsonNode body;
+        try { body = mapper.readTree(incident.payloadJson); }
+        catch (JsonProcessingException error) { throw new IllegalStateException("Incidente con datos ilegibles", error); }
+        if (!body.path("collaboratorIds").isEmpty() && includesCurrentUser(incident.instanceCountryId, collaboratorIds(body.path("collaboratorIds"))))
+            throw new ForbiddenException("Usted es la persona sancionada en este incidente; no puede modificarlo.");
+    }
+
+    private boolean includesCurrentUser(UUID tenant, List<UUID> employeeIds) {
+        Long persona = currentUser.persona();
+        return persona != null && EmployeeOperationalSnapshot.count(
+            "instanceCountryId=?1 and employeeId in ?2 and personaId=?3", tenant, employeeIds, persona) > 0;
     }
 
     /** Una salida ya creada es inmutable para que los reintentos conserven el mismo eventId y contenido. */
@@ -218,6 +246,7 @@ public class IncidentSanctionDeliveryService {
             || !Objects.equals(text(previous, "sanctionReglamentoId"), text(incoming, "sanctionReglamentoId"))
             || !Objects.equals(text(previous, "sanctionRequestId"), text(incoming, "sanctionRequestId"))
             || !Objects.equals(text(previous, "pointId"), text(incoming, "pointId"))
+            || !Objects.equals(text(previous, "coordinationPostId"), text(incoming, "coordinationPostId"))
             || !new LinkedHashSet<>(collaboratorTexts(previous.path("collaboratorIds")))
                 .equals(new LinkedHashSet<>(collaboratorTexts(incoming.path("collaboratorIds"))));
         if (changed) throw new BadRequestException(

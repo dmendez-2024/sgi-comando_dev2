@@ -398,6 +398,14 @@ class DashboardCompanyIsolationTest {
         // Cerrar un caso lo saca de abiertos, no de reportados: siguen 10 reportados, con 4 incidentes abiertos y ningún pánico.
         as(coordinator).queryParam("weekStart","2001-01-01").get("/api/dashboard/critical-incidents").then().statusCode(200)
             .body("activePanicAlarms",is(0)).body("unresolvedCriticalIncidents",is(4)).body("reportedCriticalIncidents",is(10));
+        // Falta de un supervisor o de un monitor (V263): se reporta, pero finalizada no queda abierta porque no crea novedad.
+        QuarkusTransaction.requiringNew().run(()->{
+            criticalNotification(null,"FINALIZED","CRITICAL");
+            insert("update incident_notification set point_id=null,payload_json=?2 where id=?1",criticalNotifications.getLast(),
+                "{\"severity\":\"CRITICAL\",\"coordinationPostId\":\""+UUID.randomUUID()+"\"}");
+        });
+        as(coordinator).queryParam("weekStart","2001-01-01").get("/api/dashboard/critical-incidents").then().statusCode(200)
+            .body("activePanicAlarms",is(0)).body("unresolvedCriticalIncidents",is(4)).body("reportedCriticalIncidents",is(11));
     }
 
     private UUID criticalReport(UUID targetPoint,UUID targetPost,String type,String severity,String status) {
