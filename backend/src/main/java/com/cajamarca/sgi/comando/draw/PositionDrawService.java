@@ -207,7 +207,8 @@ public class PositionDrawService {
      */
     private List<Move> drawGroup(AssignmentPlanEntity plan, List<ShiftOccurrenceEntity> shifts, Set<String> failedCodes, boolean[] anyGroup) {
         UUID ic = tenant.instanceCountryId();
-        Map<UUID, ShiftOccurrenceEntity> slotById = shifts.stream().filter(x -> x.shiftCode != null&&publications.editable(x.startsAt,Instant.now()))
+        // El margen de Asignaciones es para cambios manuales: el sorteo corre dentro de esa última hora y solo exige que el turno no haya empezado.
+        Map<UUID, ShiftOccurrenceEntity> slotById = shifts.stream().filter(x -> x.shiftCode != null && x.startsAt.isAfter(Instant.now()))
             .collect(Collectors.toMap(x -> x.id, x -> x, (x, y) -> x));
         if (slotById.isEmpty()) return List.of();
         List<OperationalAssignmentEntity> assigned = OperationalAssignmentEntity.<OperationalAssignmentEntity>list(
@@ -289,7 +290,7 @@ public class PositionDrawService {
                 String why;
                 if (slots.stream().noneMatch(s -> pendingIds.contains(s.id))) why = "YA_SORTEADO";
                 else if (shifts.stream().noneMatch(s -> !s.postId.equals(post.id) && code.equals(s.shiftCode))) why = "SIN_PUESTO_COMPATIBLE";
-                else if (slots.stream().noneMatch(s -> publications.editable(s.startsAt, Instant.now()))) why = "TURNO_CERRADO";
+                else if (slots.stream().noneMatch(s -> s.startsAt.isAfter(Instant.now()))) why = "TURNO_CERRADO";
                 else if (people.isEmpty()) why = "SIN_AGENTE";
                 else if (people.size() > 1) why = "VARIOS_AGENTES";
                 else if (blocksByPerson.getOrDefault(people.iterator().next(), Set.of()).size() > 1) why = "AGENTE_EN_VARIOS_TURNOS";
