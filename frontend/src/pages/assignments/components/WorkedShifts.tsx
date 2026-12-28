@@ -18,6 +18,7 @@ function Group({group,defaultOpen}:{group:WorkedShiftGroup;defaultOpen:boolean})
   const count=group.days.length;
   return <li className="cj-worked-shifts__group" data-open={open||undefined}>
     <button type="button" className="cj-worked-shifts__toggle" aria-expanded={open} aria-controls={panelId} onClick={()=>setOpen(value=>!value)}>
+      <span className="cj-worked-shifts__place">{group.clientName&&<small><span className="sr-only">Cliente: </span>{group.clientName}</small>}<b><span className="sr-only">Punto: </span>{group.pointName}</b></span>
       <span className="cj-worked-shifts__post"><span><b>{group.postCode}</b> · {group.postName}</span><small>{group.shiftName}</small></span>
       <span className="cj-worked-shifts__dates">{group.dates}</span>
       <span className="cj-worked-shifts__count">{count} {count===1?'turno':'turnos'}</span>

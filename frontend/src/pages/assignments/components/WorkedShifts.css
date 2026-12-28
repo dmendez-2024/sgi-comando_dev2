@@ -1,4 +1,4 @@
-/* Acordeón «Puntos / Puestos donde ha trabajado» de la ficha del agente. */
+/* Acordeón «Cliente / Punto / Puesto donde ha trabajado» de la ficha del agente. */
 .cj-worked-shifts,
 .cj-worked-shifts__days {
   margin: 0;
@@ -45,6 +45,7 @@
   background: var(--cj-surface-subtle);
 }
 
+.cj-worked-shifts__place,
 .cj-worked-shifts__post {
   display: grid;
   gap: var(--cj-space-1);
@@ -52,17 +53,30 @@
   overflow-wrap: anywhere;
 }
 
-.cj-worked-shifts__post small,
+.cj-worked-shifts__toggle small,
 .cj-worked-shifts__dates {
   color: var(--cj-text-secondary);
 }
 
-.cj-worked-shifts__post small {
+.cj-worked-shifts__toggle small {
   font-size: var(--cj-fs-xs);
 }
 
-.cj-worked-shifts__dates {
+.cj-worked-shifts__toggle b {
+  font-weight: var(--cj-fw-semibold);
+}
+
+.cj-worked-shifts__place {
+  position: relative;
+}
+
+.cj-worked-shifts__post {
   grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.cj-worked-shifts__dates {
+  grid-row: 3;
   grid-column: 1 / -1;
 }
 
@@ -124,13 +138,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Los días usan las mismas columnas que la fila del Puesto: día bajo Puesto, hora bajo fechas y estado bajo cantidad. */
+/* Los días usan las mismas columnas que la fila: día bajo Cliente y Punto, hora bajo Puesto y estado bajo fechas y cantidad. */
 @media (min-width: 640px) {
   .cj-worked-shifts .cj-worked-shifts__toggle,
   .cj-worked-shifts__heads,
   .cj-worked-shifts__days > li {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(12.5rem, 1fr) 18px;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.4fr) minmax(0, 0.9fr) 6rem 18px;
     align-items: center;
     justify-items: start;
     gap: var(--cj-space-5);
@@ -144,9 +158,15 @@
     font-weight: var(--cj-fw-semibold);
   }
 
+  .cj-worked-shifts__post,
   .cj-worked-shifts__dates {
     grid-row: auto;
     grid-column: auto;
+  }
+
+  .cj-worked-shifts__heads > :last-child,
+  .cj-worked-shifts__days > li > :last-child {
+    grid-column: span 2;
   }
 }
 
