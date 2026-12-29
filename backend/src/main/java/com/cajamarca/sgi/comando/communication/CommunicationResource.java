@@ -472,7 +472,10 @@ public class CommunicationResource {
         byte[] bytes = officialPdf.read(ownPdf(id));
         List<PdfFieldFiller.Field> fields = PdfFieldFiller.validate(body == null ? null : body.fields(), PdfFieldFiller.pages(bytes));
         Map<String, String> values = employeeValues(body == null ? null : body.employeeId());
-        return Response.ok(PdfFieldFiller.fill(bytes, fields, values)).type("application/pdf").header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+        byte[] preview = PdfFieldFiller.fill(bytes, fields, values);
+        PdfIdentificationStamp.Placement signature = PdfFieldFiller.signature(fields);
+        if (signature != null) preview = PdfIdentificationStamp.outline(preview, signature);
+        return Response.ok(preview).type("application/pdf").header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
     /** Datos de un colaborador del alcance del usuario; sin colaborador, textos de ejemplo. */

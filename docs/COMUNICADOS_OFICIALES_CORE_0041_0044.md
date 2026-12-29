@@ -6,11 +6,25 @@ SGI Comando permite enviar un comunicado oficial con un título y exactamente un
 
 La constancia **no es una firma criptográfica con certificado digital**. SGI Comando estampa en la esquina inferior derecha de la última página del PDF el nombre y la C.I. de la persona autenticada, junto con la fecha y hora. Si esa zona contiene información, añade una página limpia para no cubrir el contenido original. Conserva las páginas originales y sus dimensiones. La acción registra empleado, fecha y hora para auditoría. El PDF resultante se adjunta al chat.
 
+### Posición de la firma
+
+En «Configurar campos del documento», el campo «Firma» marca dónde debe firmar el colaborador (uno por documento; al guardarlo se activa «Firma Digital»). SGI Comando no escribe nada en ese lugar del PDF original: envía la posición a SGI Operador como `signaturePosition`:
+
+```json
+"signaturePosition": { "page": 0, "x": 0.30, "y": 0.85 }
+```
+
+- `page`: página, desde 0. `x`, `y`: **centro** de la firma como fracción (0 a 1) de la página tal como se ve, desde la esquina superior izquierda. Es la misma convención de `stamp` en la 0044.
+- La constancia ocupa 65 × 15 mm alrededor de ese centro.
+- `null`: no se configuró; el comportamiento es el anterior.
+- Llega en el mensaje (socket `com.mensaje`, push, 0041 `messages` y 0042) y en cada objeto de `officialPending` (0041).
+- Al firmar (`OFFICIAL_SIGN`), si hay posición configurada SGI Comando estampa ahí, aunque la app no envíe `stamp` o envíe otro.
+
 ## Interconexiones existentes que CORE debe actualizar
 
 ### `SGI_OPR_SGI_COM_0041` — `GET /api/v1/operator/communication/sync`
 
-La respuesta conserva `cursor`, `hasMore`, `messages` y `conversations`. Añade `officialPending`, una lista de pendientes propios del empleado autenticado. Cada objeto contiene `messageId`, `scopeId`, `title`, `blocking`, `signatureRequired`, `documentId`, `sentAt`, `openedAt`, `confirmedAt` y `signedAt`. CORE debe retransmitir la lista sin retirar campos. No debe cambiar el cursor ni convertir la lista en eventos paginados: se entrega en cada respuesta, incluso cuando `messages` esté vacío.
+La respuesta conserva `cursor`, `hasMore`, `messages` y `conversations`. Añade `officialPending`, una lista de pendientes propios del empleado autenticado. Cada objeto contiene `messageId`, `scopeId`, `title`, `blocking`, `signatureRequired`, `documentId`, `sentAt`, `openedAt`, `confirmedAt`, `signedAt` y `signaturePosition`. CORE debe retransmitir la lista sin retirar campos. No debe cambiar el cursor ni convertir la lista en eventos paginados: se entrega en cada respuesta, incluso cuando `messages` esté vacío.
 
 ### `SGI_OPR_SGI_COM_0044` — `POST /api/v1/operator/communication/receipts`
 

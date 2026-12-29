@@ -1,6 +1,6 @@
 import {useEffect,useId,useRef,useState,type DragEvent,type KeyboardEvent,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {Briefcase,Building2,CalendarDays,CalendarPlus,IdCard,Info,UserRound,X} from 'lucide-react';
+import {Briefcase,Building2,CalendarDays,CalendarPlus,IdCard,Info,Signature,UserRound,X} from 'lucide-react';
 import '../ui/Dialog.css';
 import './PdfFieldsDialog.css';
 import {useModal} from '../ui/useModal';
@@ -8,15 +8,18 @@ import {OBJECT_URL_REVOKE_MS} from '../ui/timing';
 import {communicationApi as api,communicationError,type PdfField,type PdfFieldKey} from './communicationApi';
 
 /** Nombres que ve el usuario para cada dato del colaborador. */
-export const PDF_FIELD_LABELS:Record<PdfFieldKey,string>={FULL_NAME:'Nombre completo',IDENTIFICATION:'Cédula',ROLE:'Cargo',EMPLOYMENT_START:'Fecha de ingreso',COMPANY:'Compañía',ISSUE_DATE:'Fecha de emisión'};
+export const PDF_FIELD_LABELS:Record<PdfFieldKey,string>={FULL_NAME:'Nombre completo',IDENTIFICATION:'Cédula',ROLE:'Cargo',EMPLOYMENT_START:'Fecha de ingreso',COMPANY:'Compañía',ISSUE_DATE:'Fecha de emisión',SIGNATURE:'Firma'};
 const GROUPS:{title:string;keys:PdfFieldKey[]}[]=[
   {title:'Información del colaborador',keys:['FULL_NAME','IDENTIFICATION','ROLE','EMPLOYMENT_START','COMPANY']},
   {title:'Datos de emisión',keys:['ISSUE_DATE']},
+  {title:'Firma del colaborador',keys:['SIGNATURE']},
 ];
-const ICONS:Record<PdfFieldKey,typeof UserRound>={FULL_NAME:UserRound,IDENTIFICATION:IdCard,ROLE:Briefcase,EMPLOYMENT_START:CalendarPlus,COMPANY:Building2,ISSUE_DATE:CalendarDays};
+const ICONS:Record<PdfFieldKey,typeof UserRound>={FULL_NAME:UserRound,IDENTIFICATION:IdCard,ROLE:Briefcase,EMPLOYMENT_START:CalendarPlus,COMPANY:Building2,ISSUE_DATE:CalendarDays,SIGNATURE:Signature};
 const SIZES=[8,9,10,11,12,14,16];
 /** Resolución con la que el backend dibuja las páginas (PdfFieldFiller.renderPage): sirve para mostrar la letra a escala. */
 const RENDER_DPI=110;
+/** Caja de la constancia de firma en milímetros (PdfIdentificationStamp.WIDTH y HEIGHT). */
+const SIGNATURE_MM={width:65,height:15};
 const DRAG_FIELD='application/x-sgi-pdf-field',DRAG_MOVE='application/x-sgi-pdf-marker';
 const clamp=(value:number)=>Math.min(1,Math.max(0,value));
 
@@ -63,18 +66,30 @@ export function PdfFieldsDialog({attachmentId,fileName,fields:initial,onSave,onC
   const [fields,setFields]=useState<PdfField[]>(initial);
   const [armed,setArmed]=useState<PdfFieldKey|null>(null);
   const [selected,setSelected]=useState<number|null>(null);
-  const [widths,setWidths]=useState<Record<number,{shown:number;natural:number}>>({});
+  const [widths,setWidths]=useState<Record<number,{shown:number;natural:number;naturalHeight:number}>>({});
   const imageRefs=useRef<(HTMLImageElement|null)[]>([]);
   useEffect(()=>{
-    const measure=()=>setWidths(Object.fromEntries(imageRefs.current.map((img,page)=>[page,{shown:img?.clientWidth??0,natural:img?.naturalWidth??0}])));
+    const measure=()=>setWidths(Object.fromEntries(imageRefs.current.map((img,page)=>[page,{shown:img?.clientWidth??0,natural:img?.naturalWidth??0,naturalHeight:img?.naturalHeight??0}])));
     window.addEventListener('resize',measure);return()=>window.removeEventListener('resize',measure);
   },[]);
-  const measure=(page:number)=>{const img=imageRefs.current[page];if(img)setWidths(previous=>({...previous,[page]:{shown:img.clientWidth,natural:img.naturalWidth}}))};
+  const measure=(page:number)=>{const img=imageRefs.current[page];if(img)setWidths(previous=>({...previous,[page]:{shown:img.clientWidth,natural:img.naturalWidth,naturalHeight:img.naturalHeight}}))};
   /** Tamaño de la letra en pantalla: puntos del PDF a la escala con que se ve la página. */
   const fontPx=(field:PdfField)=>{const w=widths[field.page];return w&&w.natural?field.size*RENDER_DPI/72*w.shown/w.natural:field.size};
+  /** Caja de la firma como fracción de la página. */
+  const signatureBox=(page:number)=>{const w=widths[page];return w&&w.natural&&w.naturalHeight?{width:SIGNATURE_MM.width/25.4*RENDER_DPI/w.natural,height:SIGNATURE_MM.height/25.4*RENDER_DPI/w.naturalHeight}:{width:0,height:0}};
+  /** La firma se guarda por su centro y su caja no se sale de la hoja, igual que al estamparla. */
+  const inside=(item:PdfField):PdfField=>{
+    if(item.field!=='SIGNATURE')return item;
+    const box=signatureBox(item.page),fit=(value:number,size:number)=>size>=1?0.5:Math.min(1-size/2,Math.max(size/2,value));
+    return {...item,x:fit(item.x,box.width),y:fit(item.y,box.height)};
+  };
   const pointAt=(event:{clientX:number;clientY:number},element:HTMLElement)=>{const r=element.getBoundingClientRect();return {x:clamp((event.clientX-r.left)/r.width),y:clamp((event.clientY-r.top)/r.height)}};
-  const place=(field:PdfFieldKey,page:number,x:number,y:number)=>{setFields(previous=>{const next=[...previous,{field,page,x,y,size:10}];setSelected(next.length-1);return next});setArmed(null)};
-  const move=(index:number,patch:Partial<PdfField>)=>setFields(previous=>previous.map((item,i)=>i===index?{...item,...patch}:item));
+  const place=(field:PdfFieldKey,page:number,x:number,y:number)=>{
+    // La firma es una sola: colocarla otra vez la cambia de lugar.
+    const next=[...(field==='SIGNATURE'?fields.filter(item=>item.field!=='SIGNATURE'):fields),inside({field,page,x,y,size:10})];
+    setFields(next);setSelected(next.length-1);setArmed(null);
+  };
+  const move=(index:number,patch:Partial<PdfField>)=>setFields(previous=>previous.map((item,i)=>i===index?inside({...item,...patch}):item));
   const remove=(index:number)=>{setFields(previous=>previous.filter((_,i)=>i!==index));setSelected(null)};
   const onDrop=(page:number,event:DragEvent<HTMLDivElement>)=>{
     event.preventDefault();
@@ -99,9 +114,9 @@ export function PdfFieldsDialog({attachmentId,fileName,fields:initial,onSave,onC
           onClick={event=>{if(armed&&event.target===event.currentTarget.querySelector('img')){const {x,y}=pointAt(event,event.currentTarget);place(armed,page,x,y)}}}>
           <img ref={element=>{imageRefs.current[page]=element}} src={url} alt={`Página ${page+1}`} draggable={false} onLoad={()=>measure(page)}/>
           <span className="comm-pdf-page__number" aria-hidden="true">{page+1}</span>
-          {fields.map((item,index)=>item.page===page&&<button type="button" key={index} className="comm-pdf-marker" aria-pressed={selected===index} draggable
+          {fields.map((item,index)=>item.page===page&&<button type="button" key={index} className={`comm-pdf-marker${item.field==='SIGNATURE'?' comm-pdf-marker--signature':''}`} aria-pressed={selected===index} draggable
             aria-label={`${PDF_FIELD_LABELS[item.field]} en la página ${page+1}. Flechas para mover, Suprimir para quitar.`}
-            style={{left:`${item.x*100}%`,top:`${item.y*100}%`,fontSize:`${fontPx(item)}px`}}
+            style={{left:`${item.x*100}%`,top:`${item.y*100}%`,fontSize:`${fontPx(item)}px`,...(item.field==='SIGNATURE'?{width:`${signatureBox(page).width*100}%`,height:`${signatureBox(page).height*100}%`}:{})}}
             onDragStart={event=>{event.dataTransfer.setData(DRAG_MOVE,String(index));event.dataTransfer.effectAllowed='move'}}
             onClick={event=>{event.stopPropagation();setSelected(index)}} onKeyDown={event=>onMarkerKey(index,event)}>{PDF_FIELD_LABELS[item.field]}</button>)}
         </div>)}
@@ -117,7 +132,8 @@ export function PdfFieldsDialog({attachmentId,fileName,fields:initial,onSave,onC
         {armed&&<p className="comm-pdf-hint" role="status">Haga clic en la página donde debe ir «{PDF_FIELD_LABELS[armed]}».</p>}
         {current&&selected!=null&&<section className="comm-pdf-selected" aria-label="Campo seleccionado">
           <h4>{PDF_FIELD_LABELS[current.field]} · página {current.page+1}</h4>
-          <label className="comm-pdf-size"><span>Tamaño de letra</span><select value={current.size} onChange={event=>move(selected,{size:Number(event.target.value)})}>{SIZES.map(size=><option key={size} value={size}>{size} pt</option>)}</select></label>
+          {current.field==='SIGNATURE'?<p className="comm-pdf-count">Aquí firmará el colaborador en SGI: Operador. Al guardar se activa «Firma Digital».</p>
+          :<label className="comm-pdf-size"><span>Tamaño de letra</span><select value={current.size} onChange={event=>move(selected,{size:Number(event.target.value)})}>{SIZES.map(size=><option key={size} value={size}>{size} pt</option>)}</select></label>}
           <button type="button" className="comm-button" onClick={()=>remove(selected)}>Quitar campo</button>
         </section>}
         <p className="comm-pdf-count">Cada destinatario (Toda la Operación u Operación por filtro) recibe el PDF con sus propios datos en estos campos.</p>

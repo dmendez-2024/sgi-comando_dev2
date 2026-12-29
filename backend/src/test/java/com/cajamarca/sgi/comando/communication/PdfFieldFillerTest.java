@@ -71,6 +71,18 @@ class PdfFieldFillerTest {
         assertEquals(3, PdfFieldFiller.pages(blank(3, 0)));
     }
 
+    @Test void laFirmaEsUnaPosicionYNoSeEscribeEnElPdf() throws Exception {
+        var name = new PdfFieldFiller.Field("FULL_NAME", 0, 0.1, 0.1, 10d);
+        var signature = new PdfFieldFiller.Field("SIGNATURE", 1, 0.3, 0.85, null);
+        var fields = PdfFieldFiller.validate(List.of(name, signature), 2);
+        assertEquals(new PdfIdentificationStamp.Placement(1, 0.3, 0.85), PdfFieldFiller.signature(fields));
+        assertNull(PdfFieldFiller.signature(List.of(name)));
+        byte[] filled = PdfFieldFiller.fill(blank(2, 0), fields, VALUES);
+        assertFalse(text(filled).contains("Firma"), "El PDF que recibe el colaborador va sin marca de firma");
+        assertTrue(text(PdfIdentificationStamp.outline(filled, PdfFieldFiller.signature(fields))).contains("Firma del colaborador"));
+        assertThrows(BadRequestException.class, () -> PdfFieldFiller.validate(List.of(signature, signature), 2), "Una sola firma");
+    }
+
     @Test void muestraLaPaginaComoImagen() throws Exception {
         byte[] png = PdfFieldFiller.renderPage(blank(1, 0), 0, 72f);
         assertTrue(png.length > 8 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G');

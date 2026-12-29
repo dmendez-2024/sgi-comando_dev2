@@ -24,7 +24,8 @@ public class CommunicationOfficialService {
     @Inject CommunicationOfficialPdf officialPdf;
 
     public record Notice(UUID messageId, UUID scopeId, String title, boolean blocking, boolean signatureRequired,
-                         UUID documentId, Instant sentAt, Instant openedAt, Instant confirmedAt, Instant signedAt) {}
+                         UUID documentId, Instant sentAt, Instant openedAt, Instant confirmedAt, Instant signedAt,
+                         PdfIdentificationStamp.Placement signaturePosition) {}
     public record ActionResult(UUID messageId, Instant openedAt, Instant confirmedAt, Instant signedAt, UUID signedDocumentId) {}
 
     public List<Notice> pending(UUID tenant, UUID employee) {
@@ -61,7 +62,10 @@ public class CommunicationOfficialService {
         return act(tenant, employee, messageId, operation, null);
     }
 
-    /** placement: dónde estampar la constancia al firmar (null = esquina inferior derecha de la última hoja, como antes). */
+    /**
+     * placement: dónde pidió firmar SGI Operador. Prevalece la posición configurada en Comando; sin ninguna de las dos, la
+     * constancia va en la esquina inferior derecha de la última hoja, como antes.
+     */
     public ActionResult act(UUID tenant, UUID employee, UUID messageId, String operation, PdfIdentificationStamp.Placement placement) {
         CommunicationChatMessage m = owned(tenant, employee, messageId);
         if (!List.of("OPEN", "CONFIRM", "SIGN").contains(operation)) throw new BadRequestException("Acción inválida");
@@ -93,8 +97,9 @@ public class CommunicationOfficialService {
                     "instanceCountryId=?1 and employeeId=?2", tenant, employee).firstResult();
                 if (person == null || person.fullName == null || person.identificationNumber == null || person.identificationNumber.isBlank())
                     throw new BadRequestException("Faltan el nombre o la C.I. del empleado para generar la constancia");
+                PdfIdentificationStamp.Placement configured = officialPdf.signaturePosition(send(m));
                 byte[] signed = PdfIdentificationStamp.apply(attachments.read(original), person.fullName,
-                    person.identificationNumber, now, placement);
+                    person.identificationNumber, now, configured != null ? configured : placement);
                 CommunicationChatMessage receipt = event(m, "Documento confirmado con constancia electrónica", now);
                 action.signedAt = now;
                 action.signedEventId = receipt.id;
@@ -121,12 +126,17 @@ public class CommunicationOfficialService {
     private Notice view(CommunicationChatMessage m, CommunicationOfficialAction a) {
         return new Notice(m.id, m.roomId != null ? m.roomId : m.conversationId, m.text, m.blocking,
             m.signatureRequired, pdf(m).id, m.sentAt, a == null ? null : a.openedAt,
-            a == null ? null : a.confirmedAt, a == null ? null : a.signedAt);
+            a == null ? null : a.confirmedAt, a == null ? null : a.signedAt,
+            m.signatureRequired ? officialPdf.signaturePosition(send(m)) : null);
+    }
+
+    private CommunicationMessage send(CommunicationChatMessage m) {
+        return m.messageId == null ? null : CommunicationMessage.findById(m.messageId);
     }
 
     /** PDF del comunicado para este destinatario: su copia personalizada si el envío la tiene; si no, el PDF del envío. */
     private CommunicationAttachment pdf(CommunicationChatMessage m) {
-        CommunicationMessage send = m.messageId == null ? null : CommunicationMessage.findById(m.messageId);
+        CommunicationMessage send = send(m);
         if (send != null && send.pdfFieldsJson != null && send.pdfTemplateAttachmentId != null) return officialPdf.ensure(m, send);
         return CommunicationAttachment.<CommunicationAttachment>find(
             "messageId=?1 and contentType=?2 and status=?3 order by createdAt", m.messageId,

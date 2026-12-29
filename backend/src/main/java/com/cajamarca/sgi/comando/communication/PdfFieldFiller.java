@@ -24,7 +24,12 @@ public final class PdfFieldFiller {
     private PdfFieldFiller() {}
 
     /** Campos disponibles en Comando (los nombres y apellidos por separado esperan a SIC: DHO). */
-    static final List<String> FIELDS = List.of("FULL_NAME", "IDENTIFICATION", "ROLE", "EMPLOYMENT_START", "COMPANY", "ISSUE_DATE");
+    static final List<String> FIELDS = List.of("FULL_NAME", "IDENTIFICATION", "ROLE", "EMPLOYMENT_START", "COMPANY", "ISSUE_DATE", "SIGNATURE");
+    /**
+     * Lugar de la firma: no es un dato que se escriba en el PDF. Viaja a SGI Operador (signaturePosition) y ahí se estampa
+     * la constancia al firmar. A diferencia de los demás campos, x, y son el centro de la caja (PdfIdentificationStamp).
+     */
+    static final String SIGNATURE = "SIGNATURE";
     static final int MAX_FIELDS = 40, MAX_PAGES = 50;
     static final double MIN_SIZE = 6, MAX_SIZE = 24, DEFAULT_SIZE = 10;
     private static final Charset WIN_ANSI = Charset.forName("windows-1252");
@@ -46,7 +51,15 @@ public final class PdfFieldFiller {
             if (!(size >= MIN_SIZE && size <= MAX_SIZE)) throw new BadRequestException("El tamaño de letra debe estar entre 6 y 24.");
             out.add(new Field(f.field(), f.page(), f.x(), f.y(), size));
         }
+        if (out.stream().filter(f -> SIGNATURE.equals(f.field())).count() > 1)
+            throw new BadRequestException("El documento admite una sola posición de firma.");
         return out;
+    }
+
+    /** Posición de la firma entre los campos; null si no se colocó. */
+    static PdfIdentificationStamp.Placement signature(List<Field> fields) {
+        return fields.stream().filter(f -> SIGNATURE.equals(f.field())).findFirst()
+            .map(f -> new PdfIdentificationStamp.Placement(f.page(), f.x(), f.y())).orElse(null);
     }
 
     static int pages(byte[] pdf) {
@@ -70,6 +83,7 @@ public final class PdfFieldFiller {
     static byte[] fill(byte[] pdf, List<Field> fields, Map<String, String> values) {
         try (PDDocument doc = load(pdf); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             for (Field f : fields) {
+                if (SIGNATURE.equals(f.field())) continue;
                 String value = printable(values.get(f.field()));
                 if (value.isBlank() || f.page() >= doc.getNumberOfPages()) continue;
                 PDPage page = doc.getPage(f.page());

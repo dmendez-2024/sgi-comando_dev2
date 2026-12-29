@@ -16,6 +16,8 @@
 .comm-pdf-page__number { position: absolute; inset-block-end: var(--cj-space-3); inset-inline-end: var(--cj-space-3); padding: 0 var(--cj-space-3); border-radius: var(--cj-radius-sm); background: var(--cj-surface-raised); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
 /* Marcador: el texto empieza en la posición guardada (esquina superior izquierda), como en el PDF generado. */
 .comm-pdf-marker { position: absolute; padding: 0 2px; border: 1px dashed var(--cj-primary); border-radius: 2px; background: color-mix(in srgb, var(--cj-primary-soft) 85%, transparent); color: var(--cj-primary-soft-text); font-family: Helvetica, Arial, sans-serif; line-height: 1.1; white-space: nowrap; cursor: move; }
+/* Firma: caja del tamaño de la constancia, centrada en la posición guardada. */
+.comm-pdf-marker--signature { transform: translate(-50%, -50%); display: grid; place-items: center; padding: 0; }
 .comm-pdf-marker[aria-pressed="true"] { border-style: solid; outline: 2px solid var(--cj-selected-indicator); outline-offset: 1px; }
 .comm-pdf-marker:focus-visible { outline: var(--cj-focus-width) solid var(--cj-focus); outline-offset: 2px; }
 
