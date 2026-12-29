@@ -1571,7 +1571,7 @@ public class OperatorResource {
         lock(assignmentId); String digest=hash(bytes); String user=ctx.username();
         List<?> existing=em.createNativeQuery("select id,sha256,username,assignment_id from operator_relief_evidence where instance_country_id=:t and event_id=:e and purpose=:p")
             .setParameter("t",tenant.instanceCountryId()).setParameter("e",eventId).setParameter("p",purpose).getResultList();
-        if(!existing.isEmpty()) { Object[] row=(Object[])existing.get(0); if(!user.equals(row[2].toString()) || !assignmentId.toString().equals(row[3].toString())) throw new ForbiddenException();
+        if(!existing.isEmpty()) { Object[] row=(Object[])existing.get(0); if(!user.equals(row[2].toString()) || !assignmentId.toString().equals(row[3].toString())) throw new ForbiddenException("Este relevo lo inició otro agente. Vuelve a abrir el relevo para registrar el tuyo");
             if(!digest.equals(row[1].toString())) throw new ClientErrorException("La evidencia ya fue cargada con otro contenido",409);
             return Map.of("evidenceId",row[0].toString(),"sha256",digest); }
         if(!em.createNativeQuery("select id from relief_event where id=:id").setParameter("id",eventId).getResultList().isEmpty()) throw new ClientErrorException("El relevo ya fue recibido",409);
@@ -1639,7 +1639,7 @@ public class OperatorResource {
                 .setParameter("t",tenant.instanceCountryId()).setParameter("e",eventId).setParameter("x",ReliefStationReviews.TYPE).setMaxResults(1).getResultList().isEmpty();
             String inventoryStatus=reliefInventoryStatus(eventId);
             return ack(eventId,reviewed?"QUEUED_FOR_VISINT":"NOT_REQUESTED",inventoryStatus,inventory.reportStatus(eventId)); }
-        if(!em.createNativeQuery("select id from operator_relief_submission where instance_country_id=:t and assignment_id=:a").setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).getResultList().isEmpty()) throw new ClientErrorException("La asignación ya tiene un relevo recibido",409);
+        if(reliefRegistered(assignmentId)) throw new ClientErrorException("Este turno ya tiene un relevo registrado. Comunícate con tu supervisor",409);
         Instant execution=time(event,"executedAt");
         if(execution.isBefore(c.shift.startsAt.minusSeconds(43200)) || execution.isAfter(c.shift.endsAt.plusSeconds(43200))) throw new BadRequestException("Fecha fuera de ventana UAT del turno");
         // Misma regla que el contexto: el saliente solo existe si el turno anterior inmediato es de otro agente.
@@ -1738,7 +1738,7 @@ public class OperatorResource {
         return response;
     }
     /**
-     * Hito de inicio del relevo (RELIEF_STARTED). Un inicio por asignación: si ya existe (mismo u otro eventId) se
+     * Hito de inicio del relevo (RELIEF_STARTED). Un inicio por asignación y agente vigente: si ya existe (mismo u otro eventId) se
      * confirma el eventId recibido sin crear otro y nunca se responde 409, porque la app lo dejaría "requiere atención".
      * Se acepta también después del relevo completo (la app tolera envíos desordenados) y el relevo completo no lo exige.
      */
@@ -1753,9 +1753,14 @@ public class OperatorResource {
         if(!c.targetId().equals(uuid(event,"postId")) || !c.shift.id.equals(uuid(event,"shiftOccurrenceId"))) throw new BadRequestException("Puesto o turno no coincide");
         Instant startedAt=time(event,"startedAt");
         if(startedAt.isBefore(c.shift.startsAt.minusSeconds(43200)) || startedAt.isAfter(c.shift.endsAt.plusSeconds(43200))) throw new BadRequestException("Fecha fuera de ventana UAT del turno");
-        @SuppressWarnings("unchecked") List<Object[]> existing=em.createNativeQuery("select id,started_at from operator_relief_start where instance_country_id=:t and assignment_id=:a")
+        @SuppressWarnings("unchecked") List<Object[]> existing=em.createNativeQuery("select id,started_at,employee_id from operator_relief_start where instance_country_id=:t and assignment_id=:a")
             .setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).getResultList();
-        if(!existing.isEmpty()) return reliefStartAck(eventId,UUID.fromString(existing.get(0)[0].toString()),instant(existing.get(0)[1]));
+        if(!existing.isEmpty()) {
+            if(employee.toString().equals(existing.get(0)[2].toString())) return reliefStartAck(eventId,UUID.fromString(existing.get(0)[0].toString()),instant(existing.get(0)[1]));
+            // Turno reasignado: el inicio guardado es del agente anterior. Si ese agente ya completó el relevo, su registro no se toca.
+            if(reliefRegistered(assignmentId)) return reliefStartAck(eventId,eventId,startedAt);
+            replaceReliefStart(assignmentId,employee);
+        }
         em.createNativeQuery("""
             insert into operator_relief_start(id,instance_country_id,assignment_id,post_id,coordination_post_id,shift_occurrence_id,employee_id,username,
               device_id,batch_id,correlation_id,expected_outgoing_employee_id,started_at,received_at,latitude,longitude,accuracy_m,payload_json)
@@ -1769,6 +1774,20 @@ public class OperatorResource {
             .setParameter("lat",ReliefContract.optionalNumber(event,"latitude",-90,90)).setParameter("lon",ReliefContract.optionalNumber(event,"longitude",-180,180))
             .setParameter("accuracy",ReliefContract.optionalNumber(event,"accuracyM",0,100_000)).setParameter("payload",event.toString()).executeUpdate();
         return reliefStartAck(eventId,eventId,startedAt);
+    }
+    private boolean reliefRegistered(UUID assignmentId) {
+        return !em.createNativeQuery("select 1 from operator_relief_submission where instance_country_id=:t and assignment_id=:a")
+            .setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).getResultList().isEmpty();
+    }
+    /** Pasa a operator_relief_start_replaced el inicio del agente anterior: el agente vigente usa su propio reliefId y sus fotos. */
+    private void replaceReliefStart(UUID assignmentId,UUID replacedBy) {
+        String columns="id,instance_country_id,assignment_id,post_id,coordination_post_id,shift_occurrence_id,employee_id,username,device_id,batch_id,correlation_id,"
+            +"expected_outgoing_employee_id,started_at,received_at,latitude,longitude,accuracy_m,payload_json";
+        em.createNativeQuery("insert into operator_relief_start_replaced(replaced_by_employee_id,"+columns+") select :by,"+columns
+                +" from operator_relief_start where instance_country_id=:t and assignment_id=:a")
+            .setParameter("by",replacedBy).setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).executeUpdate();
+        em.createNativeQuery("delete from operator_relief_start where instance_country_id=:t and assignment_id=:a")
+            .setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).executeUpdate();
     }
     private ObjectNode reliefStartAck(UUID received,UUID storedId,Instant startedAt) {
         ObjectNode n=mapper.createObjectNode().put("serverVersion","relief-start-v1");

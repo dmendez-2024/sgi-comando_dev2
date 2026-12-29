@@ -202,6 +202,47 @@ class ReliefStartTest {
         Assertions.assertEquals(startId, rows.get(0)[0]);
     }
 
+    /** Deja en la asignación el inicio (y, si se pide, la foto del rostro) del agente que tenía el turno antes de reasignarlo. */
+    void previousAgentStart(UUID assignment, JsonNode context, UUID eventId, boolean withPhoto) {
+        QuarkusTransaction.requiringNew().run(() -> {
+            em.createNativeQuery("""
+                insert into operator_relief_start(id,instance_country_id,assignment_id,post_id,shift_occurrence_id,employee_id,username,device_id,batch_id,correlation_id,started_at,payload_json)
+                values(:id,cast(:t as uuid),:a,cast(:p as uuid),cast(:s as uuid),:e,'agente.anterior','relief-start-test',gen_random_uuid(),gen_random_uuid(),now(),'{}')""")
+                .setParameter("id", eventId).setParameter("t", TENANT).setParameter("a", assignment).setParameter("p", context.path("postId").asText())
+                .setParameter("s", context.path("shiftOccurrenceId").asText()).setParameter("e", otherAgent).executeUpdate();
+            if (withPhoto) em.createNativeQuery("""
+                insert into operator_relief_evidence(id,instance_country_id,event_id,assignment_id,username,purpose,sha256,content_type,content,created_at)
+                values(gen_random_uuid(),cast(:t as uuid),:ev,:a,'agente.anterior','entrant_face',repeat('a',64),'image/jpeg',decode('ffd8ffd9','hex'),now())""")
+                .setParameter("t", TENANT).setParameter("ev", eventId).setParameter("a", assignment).executeUpdate();
+        });
+    }
+
+    /** Turno reasignado: el nuevo agente no hereda el relevo iniciado por el anterior y puede completar el suyo. */
+    @Test void reassignedAgentStartsAndCompletesTheirOwnRelief() throws Exception {
+        UUID assignment = assignment();
+        JsonNode context = context(assignment);
+        UUID previous = UUID.randomUUID(), own = UUID.randomUUID();
+        previousAgentStart(assignment, context, previous, true);
+
+        // Con el id heredado la foto se rechaza, ahora con un motivo que el agente entiende.
+        as("agente").contentType("image/jpeg").body(Files.readAllBytes(JPG))
+            .put("/api/v1/operator/relief-evidence/" + previous + "/entrant_face?assignmentId=" + assignment)
+            .then().statusCode(403).body(containsString("otro agente"));
+
+        submit(start(assignment, context, own, Instant.now().minusSeconds(60))).statusCode(200).body("reliefId", is(own.toString()));
+        List<Object[]> rows = stored(assignment);
+        Assertions.assertEquals(1, rows.size());
+        Assertions.assertEquals(own, rows.get(0)[0]);
+        Assertions.assertEquals(agent, rows.get(0)[5]);
+        Object[] replaced = QuarkusTransaction.requiringNew().call(() -> (Object[]) em.createNativeQuery(
+            "select id,employee_id,replaced_by_employee_id from operator_relief_start_replaced where assignment_id=:a").setParameter("a", assignment).getSingleResult());
+        Assertions.assertArrayEquals(new Object[]{previous, otherAgent, agent}, replaced);
+
+        submit(relief(assignment, context, own)).statusCode(200).body("acknowledgedEventIds", contains(own.toString()));
+        // Un reintento del inicio no vuelve a reemplazar nada.
+        submit(start(assignment, context, own, Instant.now().minusSeconds(60))).statusCode(200).body("reliefId", is(own.toString()));
+    }
+
     @Test void startIsValidatedLikeTheRelief() {
         UUID assignment = assignment();
         JsonNode context = context(assignment);
