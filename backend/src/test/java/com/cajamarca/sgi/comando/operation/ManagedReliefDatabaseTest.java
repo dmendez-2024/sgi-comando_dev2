@@ -68,7 +68,7 @@ class ManagedReliefDatabaseTest {
 
     ConsolePage<NonComplianceResource.Row> page(String query, String unhandled) {
         return resource().page(now.minus(Duration.ofDays(1)).toString(), now.plus(Duration.ofDays(1)).toString(), 0, 20, query,
-            null, null, null, null, null, null, null, unhandled, null, null, null, null);
+            null, null, null, null, null, null, null, unhandled, null, null, null, null, null);
     }
 
     static String code(UUID assignment) { return "REV-" + assignment.toString().substring(0, 8).toUpperCase(Locale.ROOT); }
@@ -128,7 +128,7 @@ class ManagedReliefDatabaseTest {
 
     ConsolePage<NonComplianceResource.Row> inState(String management) {
         return resource().page(now.minus(Duration.ofDays(1)).toString(), now.plus(Duration.ofDays(1)).toString(), 0, 20, null,
-            null, null, null, null, null, null, null, null, management, null, null, null);
+            null, null, null, null, null, null, null, null, management, null, null, null, null);
     }
 
     @Test

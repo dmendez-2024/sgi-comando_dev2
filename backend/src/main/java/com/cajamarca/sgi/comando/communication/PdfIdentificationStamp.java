@@ -148,6 +148,40 @@ final class PdfIdentificationStamp {
         return output.toByteArray();
     }
 
+    /** Vista previa: recuadro vacío donde quedará la constancia (misma caja que {@link #placed}). */
+    static byte[] outline(byte[] pdf, Placement placement) {
+        try (PDDocument doc = Loader.loadPDF(pdf); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            PDPage page = doc.getPage(placement.page());
+            int rotation = Math.floorMod(page.getRotation(), 360);
+            if (rotation % 90 != 0) throw new BadRequestException("Rotación del PDF no compatible con la constancia");
+            float pageWidth = rotation % 180 == 0 ? page.getCropBox().getWidth() : page.getCropBox().getHeight();
+            float pageHeight = rotation % 180 == 0 ? page.getCropBox().getHeight() : page.getCropBox().getWidth();
+            if (pageWidth < WIDTH || pageHeight < HEIGHT) throw new BadRequestException("La hoja es demasiado pequeña para la constancia");
+            float left = clamp((float) (placement.x() * pageWidth) - WIDTH / 2, 0, pageWidth - WIDTH);
+            float bottom = clamp(pageHeight - (float) (placement.y() * pageHeight) - HEIGHT / 2, 0, pageHeight - HEIGHT);
+            String label = "Firma del colaborador";
+            try (PDPageContentStream stream = new PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true)) {
+                stream.saveGraphicsState();
+                stream.transform(rotationMatrix(rotation, page.getCropBox().getWidth(), page.getCropBox().getHeight(),
+                    page.getCropBox().getLowerLeftX(), page.getCropBox().getLowerLeftY()));
+                stream.setLineWidth(0.75f);
+                stream.setLineDashPattern(new float[] {3, 2}, 0);
+                stream.addRect(left, bottom, WIDTH, HEIGHT);
+                stream.stroke();
+                stream.beginText();
+                stream.setFont(REGULAR, 8);
+                stream.newLineAtOffset(left + (WIDTH - width(REGULAR, 8, label)) / 2, bottom + HEIGHT / 2 - 3);
+                stream.showText(label);
+                stream.endText();
+                stream.restoreGraphicsState();
+            }
+            doc.save(output);
+            return output.toByteArray();
+        } catch (IOException e) {
+            throw new BadRequestException("No se pudo mostrar la posición de la firma");
+        }
+    }
+
     private static float clamp(float value, float min, float max) { return Math.max(min, Math.min(max, value)); }
 
     private static List<String> nameLines(String name) throws IOException {

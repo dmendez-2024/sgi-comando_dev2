@@ -21,7 +21,12 @@ class ReliefSingleCaseTest {
 
     @AfterEach void clean() {
         QuarkusTransaction.requiringNew().run(() -> {
-            em.createNativeQuery("delete from incident_notification where id=:id").setParameter("id", relief).executeUpdate();
+            em.createNativeQuery("delete from incident_notification where id=:id or payload_json like :mark").setParameter("id", relief).setParameter("mark", "%" + relief + "%").executeUpdate();
+            if (reassigned != null) em.createNativeQuery("update operational_assignment set actual_employee_id=cast(nullif(:e,'') as uuid),status=:s,actual_assigned_at=cast(nullif(:at,'') as timestamptz) where id=:a")
+                .setParameter("e", Objects.toString(reassigned[0], "")).setParameter("s", reassigned[1])
+                .setParameter("at", Objects.toString(reassigned[2], "")).setParameter("a", assignment).executeUpdate();
+            em.createNativeQuery("delete from operator_relief_submission where id=:id").setParameter("id", relief).executeUpdate();
+            em.createNativeQuery("delete from relief_event where id=:id").setParameter("id", relief).executeUpdate();
             em.createNativeQuery("delete from visual_review where task_execution_id in (:x)").setParameter("x", executions).executeUpdate();
             em.createNativeQuery("delete from task_execution where id in (:x)").setParameter("x", executions).executeUpdate();
         });
@@ -138,6 +143,196 @@ class ReliefSingleCaseTest {
         assertEquals(1, p.getInt("total"));
         assertEquals(face.toString(), p.getString("items[0].reviewId"));
         assertEquals(0, as("coord").queryParam("query", code(porte)).queryParam("from", before).queryParam("to", before).get("/api/visint/exceptions/page").then().extract().jsonPath().getInt("total"));
+    }
+
+    // ---- El mismo relevo, además registrado tarde ----
+    UUID assignment;
+    java.time.Instant start;
+
+    /** Registra el relevo 52 minutos tarde en un turno publicado que no lo tenía y pone en él la foto rechazada. */
+    @SuppressWarnings("unchecked")
+    void registeredLate(UUID... reviews) {
+        QuarkusTransaction.requiringNew().run(() -> {
+            Object[] a = (Object[]) em.createNativeQuery("""
+                select a.id, sh.starts_at, coalesce(a.actual_employee_id,a.employee_id), sh.post_id, p.point_id, a.instance_country_id
+                  from operational_assignment a
+                  join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
+                  join assignment_plan ap on ap.id=a.assignment_plan_id and ap.status in ('PUBLISHED','CLOSED')
+                  join post p on p.id=sh.post_id join point pt on pt.id=p.point_id
+                  join user_operational_scope o on o.scope_id=pt.company_id and o.username='coord'
+                 where a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null and sh.ends_at<now()
+                   and coalesce(a.actual_assigned_at,a.assigned_at,sh.starts_at)<=sh.starts_at
+                   and coalesce((select min(b.published_at) from assignment_publication b where b.assignment_plan_id=a.assignment_plan_id),sh.starts_at)<=sh.starts_at
+                   and not exists(select 1 from operator_relief_submission s where s.assignment_id=a.id)
+                   and not exists(select 1 from incident_notification i where i.payload_json like '%RELEVO:'||a.id||'%')
+                 order by sh.starts_at desc, a.id limit 1""").getSingleResult();
+            assignment = (UUID) a[0];
+            start = a[1] instanceof java.time.OffsetDateTime d ? d.toInstant() : (java.time.Instant) a[1];
+            java.time.Instant sent = start.plusSeconds(52 * 60);
+            em.createNativeQuery("insert into relief_event(id,instance_country_id,post_id,status,created_at,updated_at) values(:id,:t,:post,'COMPLETED',:at,:at)")
+                .setParameter("id", relief).setParameter("t", a[5]).setParameter("post", a[3]).setParameter("at", sent).executeUpdate();
+            em.createNativeQuery("""
+                insert into operator_relief_submission(id,instance_country_id,assignment_id,employee_id,username,device_id,batch_id,correlation_id,payload_hash,payload_json,context_json,received_at)
+                values(:id,:t,:a,:e,'prueba','prueba',:id,:id,repeat('0',64),'{}','{}',:at)""")
+                .setParameter("id", relief).setParameter("t", a[5]).setParameter("a", assignment).setParameter("e", a[2]).setParameter("at", sent).executeUpdate();
+            em.createNativeQuery("update task_execution set assignment_id=:a, employee_id=:e, post_id=:post, point_id=:point, executed_at=:at where id in (:x)")
+                .setParameter("a", assignment).setParameter("e", a[2]).setParameter("post", a[3]).setParameter("point", a[4]).setParameter("at", sent)
+                .setParameter("x", executions).executeUpdate();
+            em.createNativeQuery("update visual_review set reviewed_at=:at where id in (:r)").setParameter("at", sent.plusSeconds(30)).setParameter("r", List.of(reviews)).executeUpdate();
+        });
+    }
+
+    String reliefCode() { return "REV-" + assignment.toString().substring(0, 8).toUpperCase(Locale.ROOT); }
+    io.restassured.specification.RequestSpecification shift(int hours) {
+        return as("coord").queryParam("query", reliefCode()).queryParam("from", start.minusSeconds(3600).toString()).queryParam("to", start.plusSeconds(hours * 3600L).toString());
+    }
+    io.restassured.path.json.JsonPath get(io.restassured.specification.RequestSpecification r, String path) { return r.get(path).then().statusCode(200).extract().jsonPath(); }
+    static final String NC = "/api/console/non-compliance/page", VIS = "/api/visint/exceptions/page";
+
+    void incident(String payload) {
+        QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("""
+            insert into incident_notification(id,instance_country_id,company_id,code,status,created_by,updated_by,payload_json,created_at,updated_at)
+            select :id,a.instance_country_id,pt.company_id,:code,'FINALIZED','coord','coord',:payload,now(),now()
+              from operational_assignment a join shift_occurrence sh on sh.id=a.shift_occurrence_id join post p on p.id=sh.post_id join point pt on pt.id=p.point_id where a.id=:a""")
+            .setParameter("id", relief).setParameter("code", "INC-P-" + relief.toString().substring(0, 8)).setParameter("payload", payload).setParameter("a", assignment).executeUpdate());
+    }
+
+    @Test void aLateReliefWithARejectedPhotoIsOneRow() {
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
+        registeredLate(face);
+        var vis = get(shift(6), VIS);
+        assertEquals(1, vis.getInt("total"), "se encuentra por el código del relevo");
+        assertEquals(reliefCode(), vis.getString("items[0].late.code"));
+        assertEquals(1, get(as("coord").queryParam("query", "Registró el relevo a las").queryParam("from", start.minusSeconds(3600).toString()).queryParam("to", start.plusSeconds(6 * 3600).toString()), VIS)
+            .getList("items.findAll { it.reviewId == '" + face + "' }").size(), "y por el texto de la tardanza");
+        assertEquals(start, java.time.Instant.parse(vis.getString("items[0].late.expectedFrom")));
+        assertEquals("PENDING", vis.getString("items[0].consoleStatus"));
+        assertEquals(0, get(shift(6).queryParam("withoutVisintCase", "true"), NC).getInt("total"), "no sale otra vez como incumplimiento");
+        // La tarjeta de incumplimientos lo sigue contando, y lo muestra como el mismo caso.
+        var nc = get(shift(6), NC);
+        assertEquals(1, nc.getInt("total"));
+        assertEquals(face.toString(), nc.getString("items[0].visint.reviewId"));
+        assertEquals(0, get(shift(6).queryParam("unhandled", "true").queryParam("withoutPendingVisint", "true"), NC).getInt("total"), "Atención lo cuenta una vez, como VISINT");
+        assertEquals(1, get(as("coord").queryParam("query", code(face)), VIS).getInt("total"), "y por el código de la foto");
+        assertEquals(1, get(as("coord").queryParam("query", reliefCode()), "/api/visint/exceptions/pending/summary").getInt("human"), "la tarjeta Pendientes VISINT también lo encuentra");
+        assertEquals(1, get(as("coord").queryParam("query", reliefCode()).queryParam("kind", "HUMAN"), "/api/visint/exceptions/pending/page").getInt("total"));
+    }
+
+    /** El período termina entre la hora del turno y la revisión de la foto: el relevo no desaparece de ninguno de los dos. */
+    @Test void theCaseIsNeverLostBetweenTwoPeriods() {
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
+        registeredLate(face);
+        var before = get(as("coord").queryParam("query", reliefCode()).queryParam("from", start.minusSeconds(3600).toString()).queryParam("to", start.plusSeconds(1800).toString())
+            .queryParam("withoutVisintCase", "true"), NC);
+        assertEquals(1, before.getInt("total"));
+        assertEquals(face.toString(), before.getString("items[0].visint.reviewId"));
+    }
+
+    /** En ese período la fila entra por la hora del turno, pero filtra, busca y se muestra con el estado del caso unido. */
+    @Test void theRowOfTheOtherPeriodFollowsTheMergedState() {
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
+        registeredLate(face);
+        java.util.function.BiFunction<String, String, Integer> total = (code, state) -> {
+            var r = as("coord").queryParam("query", code).queryParam("from", start.minusSeconds(3600).toString()).queryParam("to", start.plusSeconds(1800).toString()).queryParam("withoutVisintCase", "true");
+            return get(state == null ? r : r.queryParam("monitoring", state), NC).getInt("total");
+        };
+        assertEquals(1, total.apply(code(face), null), "también por el código de la foto");
+        assertEquals(1, total.apply(reliefCode(), "Pendiente"));
+        for (String management : List.of("Efectuado (con obs)", "Efectuado"))
+            assertEquals(get(shift(6).queryParam("management", management), VIS).getInt("total"), get(shift(6).queryParam("management", management), NC).getInt("total"), management);
+        decide(face, "DISMISSED", "Sí es el agente", List.of(face));
+        assertEquals(0, total.apply(reliefCode(), "Pendiente"));
+        assertEquals(1, total.apply(reliefCode(), "Aprobado"));
+    }
+
+    /** No cumple y falta emitir el incidente: sigue pidiendo atención hasta que se emite. */
+    @Test void itNeedsAttentionUntilTheIncidentIsIssued() {
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
+        registeredLate(face);
+        decide(face, "CONFIRMED", "No es el agente", List.of(face));
+        java.util.function.IntSupplier attention = () -> get(shift(6).queryParam("unhandled", "true").queryParam("withoutPendingVisint", "true"), NC).getInt("total");
+        assertEquals(1, attention.getAsInt());
+        incident("{\"visintReviewId\":\"" + face + "\",\"nonComplianceId\":\"RELEVO:" + assignment + "\",\"collaboratorIds\":[],\"sanction\":false}");
+        assertEquals(0, attention.getAsInt());
+    }
+
+    Object[] reassigned;
+    /** El turno pasó a otro agente: el caso unido se encuentra por el incidente del anterior y su Historial cuenta las dos partes. */
+    @Test void thePreviousAgentStaysInTheCase() {
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
+        registeredLate(face);
+        UUID before = QuarkusTransaction.requiringNew().call(() -> {
+            Object[] a = (Object[]) em.createNativeQuery("select actual_employee_id,status,actual_assigned_at,coalesce(actual_employee_id,employee_id),instance_country_id from operational_assignment where id=:a")
+                .setParameter("a", assignment).getSingleResult();
+            reassigned = new Object[]{a[0], a[1], a[2] instanceof java.time.OffsetDateTime d ? d.toInstant() : a[2]};
+            UUID now = (UUID) em.createNativeQuery("select employee_id from employee_operational_snapshot where instance_country_id=:t and employee_id<>:e and full_name is not null order by employee_id limit 1")
+                .setParameter("t", a[4]).setParameter("e", a[3]).getSingleResult();
+            java.time.Instant sent = start.plusSeconds(100 * 60);
+            em.createNativeQuery("update operational_assignment set actual_employee_id=:e,status='REASSIGNED',actual_assigned_at=:at where id=:a")
+                .setParameter("e", now).setParameter("at", start.plusSeconds(300)).setParameter("a", assignment).executeUpdate();
+            em.createNativeQuery("update operator_relief_submission set employee_id=:e,received_at=:at where id=:id").setParameter("e", now).setParameter("at", sent).setParameter("id", relief).executeUpdate();
+            em.createNativeQuery("update task_execution set employee_id=:e,executed_at=:at where id in (:x)").setParameter("e", now).setParameter("at", sent).setParameter("x", executions).executeUpdate();
+            em.createNativeQuery("update visual_review set reviewed_at=:at where id=:r").setParameter("at", sent.plusSeconds(30)).setParameter("r", face).executeUpdate();
+            return (UUID) a[3];
+        });
+        incident("{\"nonComplianceId\":\"RELEVO:" + assignment + ":" + before + "\",\"collaboratorIds\":[\"" + before + "\"],\"sanction\":false}");
+        String code = "INC-P-" + relief.toString().substring(0, 8);
+        var p = get(as("coord").queryParam("query", code).queryParam("from", start.minusSeconds(3600).toString()).queryParam("to", start.plusSeconds(6 * 3600).toString()), VIS);
+        assertEquals(1, p.getInt("total"), "se encuentra por el incidente del agente anterior");
+        assertEquals("PENDING", p.getString("items[0].consoleStatus"), "la falta del anterior no decide la del actual");
+        assertEquals(code, p.getString("items[0].late.previous[0].code"));
+        String history = as("coord").get("/api/console/cases/visint:" + face + "/timeline").then().statusCode(200).extract().asString();
+        assertTrue(history.contains("Tardío") && history.contains(code), history);
+        assertEquals(1, history.split("Registró la ejecución", -1).length - 1, history);
+        // El incidente del agente actual, por los dos motivos, sale una vez, y la decisión es de su falta: nada queda pendiente a su nombre.
+        decide(face, "CONFIRMED", "No es el agente", List.of(face));
+        QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("""
+            insert into incident_notification(id,instance_country_id,company_id,code,status,created_by,updated_by,payload_json,created_at,updated_at)
+            select :id,instance_country_id,company_id,:code,'FINALIZED','coord','coord',:payload,now(),now() from incident_notification where id=:first""")
+            .setParameter("id", UUID.randomUUID()).setParameter("code", "INC-Q-" + relief.toString().substring(0, 8)).setParameter("first", relief)
+            .setParameter("payload", "{\"visintReviewId\":\"" + face + "\",\"nonComplianceId\":\"" + p.getString("items[0].late.caseId") + "\",\"collaboratorIds\":[],\"sanction\":false,\"prueba\":\"" + relief + "\"}").executeUpdate());
+        var closed = as("coord").get("/api/console/cases/visint:" + face + "/timeline").then().statusCode(200).extract();
+        assertEquals(1, closed.asString().split("Emitió el incidente INC-Q-", -1).length - 1, closed.asString());
+        List<Map<String, Object>> decision = closed.jsonPath().getList("findAll { it.state == 'Comando: Rechazado' }");
+        assertTrue(!decision.isEmpty() && decision.stream().allMatch(e -> e.get("fault") != null), closed.asString());
+    }
+
+    @Test void oneDecisionClosesTheWholeRelief() {
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
+        registeredLate(face);
+        var r = decide(face, "DISMISSED", "Sí es el agente; avisó de la demora", List.of(face));
+        assertEquals("DISCARDED", r.getString("consoleStatus"));
+        assertEquals(reliefCode(), r.getString("late.code"));
+        assertEquals(1, get(shift(6).queryParam("monitoring", "Aprobado"), VIS).getInt("total"));
+        assertEquals(0, get(shift(6).queryParam("unhandled", "true").queryParam("withoutPendingVisint", "true"), NC).getInt("total"));
+    }
+
+    /** La tardanza ya se había gestionado: el caso sigue Pendiente hasta decidir la foto y después queda rechazado, sin perder el incidente. */
+    @Test void theIncidentOfTheDelayIsKept() {
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
+        registeredLate(face);
+        incident("{\"nonComplianceId\":\"RELEVO:" + assignment + "\",\"collaboratorIds\":[],\"sanction\":false}");
+        var pending = get(shift(6), VIS);
+        assertEquals("PENDING", pending.getString("items[0].consoleStatus"));
+        assertEquals("FINALIZED", pending.getString("items[0].late.incident.status"));
+        assertEquals(1, get(shift(6).queryParam("monitoring", "Pendiente"), VIS).getInt("total"));
+        assertEquals("CONFIRMED", decide(face, "DISMISSED", "Sí es el agente", List.of(face)).getString("consoleStatus"));
+        assertEquals(1, get(shift(6).queryParam("monitoring", "Rechazado sin sanción"), VIS).getInt("total"));
+        assertEquals(0, get(shift(6).queryParam("monitoring", "Aprobado"), VIS).getInt("total"));
+        String history = as("coord").get("/api/console/cases/visint:" + face + "/timeline").then().statusCode(200).extract().asString();
+        assertTrue(history.contains("Incidente emitido") && history.contains("INC-P-"), history);
+    }
+
+    @Test void oneIncidentForBothReasonsAppearsOnceInTheHistory() {
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
+        registeredLate(face);
+        decide(face, "CONFIRMED", "No es el agente", List.of(face));
+        incident("{\"visintReviewId\":\"" + face + "\",\"nonComplianceId\":\"RELEVO:" + assignment + "\",\"collaboratorIds\":[],\"sanction\":false}");
+        var p = get(shift(6), VIS);
+        assertEquals("CONFIRMED", p.getString("items[0].consoleStatus"));
+        assertEquals(p.getString("items[0].incident.id"), p.getString("items[0].late.incident.id"));
+        String history = as("coord").get("/api/console/cases/visint:" + face + "/timeline").then().statusCode(200).extract().asString();
+        assertEquals(1, history.split("Emitió el incidente", -1).length - 1, history);
     }
 
     io.restassured.path.json.JsonPath decide(UUID review, String decision, String comment, List<UUID> seen) {

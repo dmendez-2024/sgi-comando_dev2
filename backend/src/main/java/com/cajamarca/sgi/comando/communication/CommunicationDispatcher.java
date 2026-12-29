@@ -33,6 +33,7 @@ public class CommunicationDispatcher {
     @Inject CommunicationConfig config;
     @Inject CommunicationShifts shifts;
     @Inject CommunicationAttachments attachments;
+    @Inject CommunicationOfficialPdf officialPdf;
     @Inject EntityManager em;
     private final AtomicBoolean running = new AtomicBoolean();
 
@@ -105,7 +106,7 @@ public class CommunicationDispatcher {
         boolean reply = !broadcast && c != null && c.agentVisible && CommunicationConversation.OPEN.equals(c.status)
             && shifts.onShift(m.instanceCountryId, m.employeeId, now);
         var files = attachments.forChatMessages(List.of(m)).getOrDefault(m.id, List.of());
-        return CommunicationPayloads.agentMessage(m, c, roomName, reply, files);
+        return CommunicationPayloads.agentMessage(m, c, roomName, reply, files, officialPdf.signaturePositions(List.of(m)).get(m.messageId));
     }
 
     /** Push solo de datos al topic del empleado; mejor esfuerzo, una vez, cuando el gateway aceptó. */

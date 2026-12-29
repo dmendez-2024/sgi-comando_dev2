@@ -297,11 +297,15 @@ class CommunicationFlowTest {
         CommunicationChatMessage row = tx(() -> CommunicationChatMessage.<CommunicationChatMessage>find("messageId=?1", sent.messageId()).firstResult());
         assertTrue(row.official);
         assertFalse(row.blocking);
-        var payload = CommunicationPayloads.agentMessage(row, null, null, false, List.of());
+        var payload = CommunicationPayloads.agentMessage(row, null, null, false, List.of(), null);
         assertEquals(true, payload.get("official"));
         assertEquals(false, payload.get("blocking"));
         assertEquals(false, payload.get("signatureRequired"));
         assertNull(payload.get("officialDocumentId"));
+        assertNull(payload.get("signaturePosition"));
+        var position = new PdfIdentificationStamp.Placement(0, 0.3, 0.85);
+        assertNull(CommunicationPayloads.agentMessage(row, null, null, false, List.of(), position).get("signaturePosition"), "Sin Firma Digital no viaja");
+        assertEquals(position, CommunicationPayloads.agentMessage(bothRow, null, null, false, List.of(), position).get("signaturePosition"));
     }
 
     @Test void fotoDelAgenteConElAlcanceDeComunicacion() {

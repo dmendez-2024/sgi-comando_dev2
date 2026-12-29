@@ -140,6 +140,23 @@ public class CommunicationOfficialPdf {
         catch (JsonProcessingException e) { throw new IllegalStateException("Campos del comunicado ilegibles", e); }
     }
 
+    /** Posición de la firma configurada en el envío; null si el envío no la tiene. */
+    PdfIdentificationStamp.Placement signaturePosition(CommunicationMessage send) {
+        return send == null || send.pdfFieldsJson == null ? null : PdfFieldFiller.signature(fields(send.pdfFieldsJson));
+    }
+
+    /** Posición de la firma por envío (solo los que la tienen), en una sola consulta. */
+    Map<UUID, PdfIdentificationStamp.Placement> signaturePositions(Collection<CommunicationChatMessage> rows) {
+        Set<UUID> sendIds = new HashSet<>();
+        for (CommunicationChatMessage m : rows) if (m.signatureRequired && m.messageId != null) sendIds.add(m.messageId);
+        Map<UUID, PdfIdentificationStamp.Placement> out = new HashMap<>();
+        templated(sendIds).forEach((id, send) -> {
+            PdfIdentificationStamp.Placement position = signaturePosition(send);
+            if (position != null) out.put(id, position);
+        });
+        return out;
+    }
+
     String json(List<PdfFieldFiller.Field> fields) {
         try { return mapper.writeValueAsString(fields); }
         catch (JsonProcessingException e) { throw new IllegalStateException("No se pudieron guardar los campos del comunicado", e); }

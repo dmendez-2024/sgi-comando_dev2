@@ -3,6 +3,7 @@ package com.cajamarca.sgi.comando.operation;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.assignments.AssignmentResource;
 import com.cajamarca.sgi.comando.companies.Company;
+import com.cajamarca.sgi.comando.coordination.CoordinationPost;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.operations.PostEntity;
@@ -33,6 +34,8 @@ import java.util.*;
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class IncidentNotificationResource {
     private static final Logger LOG = Logger.getLogger(IncidentNotificationResource.class);
+    /** Cliente y Punto que se muestran para un Puesto de Coordinación: los mismos textos de Asignaciones. */
+    public static final String COORDINATION_CLIENT = "Coordinación", COORDINATION_POINT = "Puestos de Coordinación";
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject OperationResource operation;
@@ -207,6 +210,7 @@ public class IncidentNotificationResource {
     @PUT @Path("/{id}") @Transactional
     public ObjectNode update(@PathParam("id") UUID id, ObjectNode body) throws JsonProcessingException {
         IncidentNotificationEntity record = findVisible(id);
+        sanctionDelivery.requireNotSanctioned(record);
         apply(record, body);
         record.flush();
         sanctionDelivery.deliverIfRequired(record, body);
@@ -236,7 +240,8 @@ public class IncidentNotificationResource {
                     || !Objects.equals(text(previous,"category"),text(body,"category"))
                     || !Objects.equals(text(previous,"subcategory"),text(body,"subcategory"))
                     || !Objects.equals(text(previous,"pointId"),text(body,"pointId"))
-                    || !Objects.equals(text(previous,"postId"),text(body,"postId")))
+                    || !Objects.equals(text(previous,"postId"),text(body,"postId"))
+                    || !Objects.equals(text(previous,"coordinationPostId"),text(body,"coordinationPostId")))
                 throw new BadRequestException("La cobertura ya aplicada no puede cambiarse desde el incidente; use Asignaciones para otra reasignación.");
             // El colaborador involucrado es la persona reemplazada en Asignaciones.
             if (previous.path("collaboratorIds").size() == 1 && !previous.path("collaboratorIds").equals(body.path("collaboratorIds")))
@@ -249,6 +254,9 @@ public class IncidentNotificationResource {
                 body.set("coverageReplacedEmployeeId", previous.get("coverageReplacedEmployeeId"));
         }
         UUID pointId = uuid(body, "pointId"), postId = uuid(body, "postId");
+        // Puesto de Coordinación (Supervisión o Monitoreo): va en lugar del Punto y del Puesto del cliente, nunca junto a ellos.
+        UUID coordinationPostId = pointId == null ? uuid(body, "coordinationPostId") : null;
+        if (coordinationPostId == null) body.remove(List.of("coordinationPostId", "coordinationPostCode", "coordinationType"));
         UUID operationalReportId = uuid(body, "operationalReportId");
         if (operationalReportId != null) {
             @SuppressWarnings("unchecked") List<Object> linked = em.createNativeQuery("""
@@ -265,6 +273,7 @@ public class IncidentNotificationResource {
         }
         PointEntity point = null;
         PostEntity post = null;
+        CoordinationPost coordination = null;
         if (pointId != null) {
             point = PointEntity.find("id=?1 and instanceCountryId=?2", pointId, tenant.instanceCountryId()).firstResult();
             if (point == null) throw new NotFoundException("Punto no encontrado");
@@ -286,6 +295,23 @@ public class IncidentNotificationResource {
                 if (post == null) throw new BadRequestException("El Puesto no corresponde al Punto");
                 body.put("post", post.name);
             } else body.put("post", "");
+        } else if (coordinationPostId != null) {
+            if (postId != null) throw new BadRequestException("Un Puesto de Coordinación no lleva Puesto de cliente.");
+            coordination = CoordinationPost.find("id=?1 and instanceCountryId=?2", coordinationPostId, tenant.instanceCountryId()).firstResult();
+            if (coordination == null) throw new NotFoundException("Puesto de Coordinación no encontrado");
+            scope.requireCompanyForCompanyRoles(coordination.companyId);
+            // Un caso de un cliente (novedad, incumplimiento o VISINT) se cierra con su propio incidente, no con la falta de un supervisor.
+            if (operationalReportId != null || !text(body, "nonComplianceId").isEmpty() || !text(body, "visintReviewId").isEmpty())
+                throw new BadRequestException("Este incidente viene del caso de un cliente; no puede pasarse a un Puesto de Coordinación. Notifique uno nuevo.");
+            // No tiene novedad: sin la clave (la pantalla la envía vacía) el tablero lo cuenta como incidente reportado.
+            body.remove("operationalReportId");
+            Company company = Company.find("id=?1 and instanceCountryId=?2", coordination.companyId, tenant.instanceCountryId()).firstResult();
+            body.put("clientId", ""); body.put("client", COORDINATION_CLIENT); body.put("point", COORDINATION_POINT);
+            body.put("companyId", coordination.companyId.toString());
+            body.put("company", company == null ? "" : company.name);
+            body.put("companyCode", company == null ? "" : company.code);
+            body.put("city", ""); body.put("post", coordination.name);
+            body.put("coordinationPostCode", coordination.code); body.put("coordinationType", coordination.postType);
         } else {
             if (postId != null) throw new BadRequestException("Seleccione el Punto antes del Puesto");
             body.put("clientId", ""); body.put("client", ""); body.put("point", "");
@@ -301,10 +327,12 @@ public class IncidentNotificationResource {
         if ("FINALIZED".equals(status)) {
             if (text(body, "title").isBlank() || text(body, "category").isBlank()
                     || text(body, "subcategory").isBlank() || incidentType.isBlank()
-                    || text(body, "severity").isBlank() || point == null
+                    || text(body, "severity").isBlank() || (point == null && coordination == null)
                     || !body.path("collaboratorIds").isArray() || body.path("collaboratorIds").isEmpty()
                     || text(body, "description").isBlank() || text(body, "resolution").isBlank())
                 throw new BadRequestException("Complete los campos obligatorios antes de finalizar");
+            if (coordination != null && absenceMode.isEmpty())
+                throw new BadRequestException("En un Puesto de Coordinación solo se registran inasistencias: elija Inasistencia programada o efectiva.");
             if (body.path("sanction").asBoolean(false) && text(body, "sanctionDescription").isBlank())
                 throw new BadRequestException("Describa la sanción");
             if (body.path("sanction").asBoolean(false) && body.path("sanctionReglamentoId").asLong(0) <= 0
@@ -312,15 +340,17 @@ public class IncidentNotificationResource {
                 throw new BadRequestException("Seleccione el reglamento infringido (catálogo de RRHH)");
         }
         if (!absenceMode.isEmpty() && "FINALIZED".equals(status) && appliedAssignmentId.isEmpty()) {
-            if (post == null) throw new BadRequestException("Seleccione el Puesto para la cobertura");
+            if (post == null && coordination == null) throw new BadRequestException("Seleccione el Puesto para la cobertura");
             if ("EFFECTIVE".equals(absenceMode)) coverageRolePolicy.requireCurrentShiftPermission();
             else coverageRolePolicy.requireFutureShiftPermission();
             UUID shiftId = uuid(body, "targetShiftId"), employeeId = uuid(body, "replacementEmployeeId");
             // Con turnos simultáneos en el Puesto, se valida contra los turnos de la persona ausente:
             // la efectiva con su turno en curso (targetShiftId); la programada con sus próximos turnos publicados.
-            OperationResource.CoverageOptions options = operation.coverageOptions(pointId, postId,
-                    "EFFECTIVE".equals(absenceMode) ? shiftId : null,
-                    "PROGRAMMED".equals(absenceMode) ? onlyCollaboratorId(body) : null);
+            UUID currentShiftId = "EFFECTIVE".equals(absenceMode) ? shiftId : null;
+            UUID programmedAbsentId = "PROGRAMMED".equals(absenceMode) ? onlyCollaboratorId(body) : null;
+            OperationResource.CoverageOptions options = coordination == null
+                    ? operation.coverageOptions(pointId, postId, currentShiftId, programmedAbsentId)
+                    : operation.coordinationCoverageOptions(coordinationPostId, currentShiftId, programmedAbsentId);
             List<OperationResource.CoverageShift> shifts = "EFFECTIVE".equals(absenceMode)
                     ? options.currentShift() == null ? List.of() : List.of(options.currentShift()) : options.nextShifts();
             OperationResource.CoverageShift shift = shifts.stream().filter(s -> s.id().equals(shiftId)).findFirst().orElse(null);
@@ -328,7 +358,8 @@ public class IncidentNotificationResource {
                 throw new BadRequestException("El turno no está disponible o falta el agente de reemplazo");
             if ("EFFECTIVE".equals(absenceMode)) {
                 UUID absentEmployeeId = onlyCollaboratorId(body);
-                boolean stillAssigned = operation.effectiveAbsenceOptions(pointId, postId).stream()
+                boolean stillAssigned = (coordination == null ? operation.effectiveAbsenceOptions(pointId, postId)
+                        : operation.coordinationEffectiveAbsenceOptions(coordinationPostId)).stream()
                         .anyMatch(option -> option.shiftId().equals(shiftId) && option.employeeId().equals(absentEmployeeId));
                 if (!stillAssigned) throw new BadRequestException("El colaborador ya no está asignado al turno en curso");
             }
@@ -362,20 +393,26 @@ public class IncidentNotificationResource {
             if (replacedEmployees.size() == 1 && replacedEmployees.getFirst() != null)
                 body.put("coverageReplacedEmployeeId", replacedEmployees.getFirst().toString());
             else body.putNull("coverageReplacedEmployeeId");
-            AssignmentResource.AssignmentDto assignment=assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,coverageReason);
+            AssignmentResource.AssignmentDto assignment=coordination==null
+                ?assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,coverageReason)
+                :assignments.assignCoordinationCoverage(coordinationPostId,shiftId,employeeId,coverageReason);
             Instant coverageAppliedAt = Instant.now();
             body.put("coverageAssignmentId", assignment.id().toString());
             body.put("coverageAppliedAt", coverageAppliedAt.toString());
-            if ("EFFECTIVE".equals(absenceMode)) {
+            // Los indicadores de cobertura solo miden Puestos de clientes: su evidencia exige Punto y Puesto (igual que el relevo).
+            if ("EFFECTIVE".equals(absenceMode) && coordination == null) {
                 coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(
                     shiftId, assignment.id(), coverageAppliedAt, shift.startsAt(), null, null,
                     false, "INCIDENT_NOTIFICATION", record.id.toString(), null));
             }
             }
         }
-        if ("FINALIZED".equals(status)) {
+        // La falta de un supervisor o de un monitor es interna: queda en Consola y no crea la novedad del Punto de un cliente.
+        if ("FINALIZED".equals(status) && coordination == null) {
             operationalReportId = ensureOperationalReport(record, operationalReportId, body, selection, pointId, postId);
             body.put("operationalReportId", operationalReportId.toString());
+        } else if (!"FINALIZED".equals(status) && "FINALIZED".equals(record.status) && record.operationalReportId == null && wasCoordination(record)) {
+            throw new ClientErrorException("Un incidente finalizado no puede volver a borrador.", 409);
         } else if (operationalReportId != null && isConsoleReport(operationalReportId)) {
             throw new ClientErrorException("Un incidente enviado a Novedades no puede volver a borrador.", 409);
         }
@@ -383,7 +420,7 @@ public class IncidentNotificationResource {
         record.pointId = pointId;
         record.postId = postId;
         record.operationalReportId = operationalReportId;
-        record.companyId = point == null ? null : point.companyId;
+        record.companyId = point != null ? point.companyId : coordination == null ? null : coordination.companyId;
         record.categoryCatalogId = selection.category() == null ? null : selection.category().id();
         record.subcategoryCatalogId = selection.subcategory() == null ? null : selection.subcategory().id();
         record.incidentTypeCatalogId = selection.incidentType() == null ? null : selection.incidentType().id();
@@ -643,6 +680,11 @@ public class IncidentNotificationResource {
         return "MIXED";
     }
 
+    /** El incidente guardado era de un Puesto de Coordinación, aunque ahora llegue con otra ubicación. */
+    private boolean wasCoordination(IncidentNotificationEntity record) {
+        try { return record.payloadJson != null && !text(mapper.readTree(record.payloadJson), "coordinationPostId").isEmpty(); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException e) { return false; }
+    }
     private static String text(JsonNode body, String key) { return body.path(key).asText("").trim(); }
     private static UUID uuid(JsonNode body, String key) {
         String value = text(body, key);

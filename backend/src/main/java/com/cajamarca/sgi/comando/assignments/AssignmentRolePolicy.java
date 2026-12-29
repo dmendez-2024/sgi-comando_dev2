@@ -65,6 +65,9 @@ public class AssignmentRolePolicy {
             : List.of(roleCode);
     }
 
+    /** Cargo que pide un Puesto de Coordinación según su tipo. */
+    public String coordinationRequiredRole(String postType) { return "SUPERVISION".equals(postType) ? "SUPERVISOR_SEGURIDAD" : "MONITOR"; }
+
     public boolean matchesRequiredRole(String requiredRoleCode, String employeeRoleCode) {
         String required = key(requiredRoleCode);
         String employee = key(employeeRoleCode);

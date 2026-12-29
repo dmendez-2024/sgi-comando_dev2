@@ -7,6 +7,7 @@ import com.cajamarca.sgi.comando.assignments.EmployeeUnavailabilitySnapshot;
 import com.cajamarca.sgi.comando.assignments.AssignmentRolePolicy;
 import com.cajamarca.sgi.comando.assignments.OperationalAssignmentEntity;
 import com.cajamarca.sgi.comando.assignments.ShiftOccurrenceEntity;
+import com.cajamarca.sgi.comando.coordination.CoordinationPost;
 import com.cajamarca.sgi.comando.execution.*;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.operations.PostEntity;
@@ -57,6 +58,8 @@ public class OperationResource {
                                        int group, String lastPoint, String lastPost, List<UpcomingShift> upcoming) {}
     public record CoverageShift(UUID id, Instant startsAt, Instant endsAt, String shiftName, List<ReplacementCandidate> candidates) {}
     public record CoverageOptions(CoverageShift currentShift, List<CoverageShift> nextShifts, boolean currentShiftAllowed, boolean futureShiftAllowed) {}
+    /** Puesto de Coordinación (Supervisión o Monitoreo) que se puede elegir al reasignar desde Consola: no tiene Cliente ni Punto. */
+    public record CoordinationPostOption(UUID id, String code, String name, String postType, UUID companyId, String company, String companyCode) {}
     private record CollaboratorActivity(UUID employeeId, UUID postId, Instant lastAt, String source) {}
 
     @Inject TenantContext tenant;
@@ -207,11 +210,13 @@ public class OperationResource {
         if (postId == null) throw new BadRequestException("Seleccione un Puesto para consultar la inasistencia efectiva");
         PostEntity post = PostEntity.find("id=?1 and pointId=?2 and instanceCountryId=?3", postId, pointId, tenant.instanceCountryId()).firstResult();
         if (post == null) throw new NotFoundException("Puesto no encontrado en el Punto");
-
-        Instant now = Instant.now();
-        List<ShiftOccurrenceEntity> shifts = ShiftOccurrenceEntity.list(
+        return effectiveHolders(ShiftOccurrenceEntity.list(
                 "instanceCountryId=?1 and postId=?2 and startsAt<=?3 and endsAt>?3 order by startsAt",
-                tenant.instanceCountryId(), postId, now);
+                tenant.instanceCountryId(), postId, Instant.now()), post.id, post.code, post.name);
+    }
+
+    /** Persona efectiva de cada turno en curso recibido, solo si su plan está publicado. */
+    private List<EffectiveAbsenceCollaborator> effectiveHolders(List<ShiftOccurrenceEntity> shifts, UUID postId, String postCode, String postName) {
         if (shifts.isEmpty()) return List.of();
         Map<UUID, ShiftOccurrenceEntity> shiftById = new HashMap<>();
         for (ShiftOccurrenceEntity shift : shifts) shiftById.put(shift.id, shift);
@@ -242,7 +247,7 @@ public class OperationResource {
                     String name = person == null ? "Empleado " + assignment.effectiveEmployeeId().toString().substring(0, 8) : person.fullName;
                     String role = person == null ? "" : person.roleCode;
                     return new EffectiveAbsenceCollaborator(assignment.id, shift.id, assignment.effectiveEmployeeId(), name, role,
-                            post.id, post.code, post.name, shift.shiftName, shift.startsAt, shift.endsAt);
+                            postId, postCode, postName, shift.shiftName, shift.startsAt, shift.endsAt);
                 })
                 .sorted(Comparator.comparing(EffectiveAbsenceCollaborator::startsAt).thenComparing(EffectiveAbsenceCollaborator::fullName))
                 .toList();
@@ -259,9 +264,80 @@ public class OperationResource {
         if (post == null) throw new NotFoundException("Puesto no encontrado en el Punto");
         PointEntity point = PointEntity.findById(pointId);
         Instant now = Instant.now();
-        List<ShiftOccurrenceEntity> targetShifts = ShiftOccurrenceEntity.list(
+        return coverage(ShiftOccurrenceEntity.list(
                 "instanceCountryId=?1 and postId=?2 and endsAt>?3 and startsAt<?4 order by startsAt, id",
-                tenant.instanceCountryId(), postId, now, now.plus(Duration.ofDays(30)));
+                tenant.instanceCountryId(), postId, now, now.plus(Duration.ofDays(30))), now, currentShiftId, absentEmployeeId,
+                point.companyId, pointId, postId, null);
+    }
+
+    /**
+     * Puestos de Coordinación activos de las Compañías del usuario, para reasignar a un supervisor o a un monitor. Un Puesto
+     * de Supervisión sin Ruta publicada no se ofrece: Asignaciones tampoco lo deja cubrir.
+     */
+    @GET @Path("/coordination-posts")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
+    @SuppressWarnings("unchecked")
+    public List<CoordinationPostOption> coordinationPosts() {
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty()) return List.of();
+        List<Object[]> rows = em.createNativeQuery("""
+                select cp.id, cp.code, cp.name, cp.post_type, cp.company_id, c.name company, c.code company_code
+                from coordination_post cp
+                join company c on c.id=cp.company_id and c.instance_country_id=cp.instance_country_id
+                where cp.instance_country_id=:tenant and cp.status='ACTIVE' and cp.company_id in (:companies)
+                  and (cp.post_type<>'SUPERVISION' or exists(select 1 from supervision_route r
+                    join supervision_route_point rp on rp.route_id=r.id and rp.instance_country_id=r.instance_country_id
+                    where r.instance_country_id=cp.instance_country_id and r.coordination_post_id=cp.id and r.status='ACTIVE'))
+                order by c.name, cp.code, cp.id""")
+                .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies).getResultList();
+        return rows.stream().map(r -> new CoordinationPostOption(asUuid(r[0]), (String) r[1], (String) r[2], (String) r[3],
+                asUuid(r[4]), (String) r[5], (String) r[6])).toList();
+    }
+
+    /** Inasistencia programada en un Puesto de Coordinación: sus personas con turno publicado en los siguientes 14 días. */
+    @GET @Path("/coordination-posts/{id}/programmed-absence-options")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
+    public List<CollaboratorRow> coordinationProgrammedAbsenceOptions(@PathParam("id") UUID id) {
+        coordinationPost(id);
+        return programmedAbsenceCollaborators.listCoordination(tenant.instanceCountryId(), id, Instant.now());
+    }
+
+    /** Inasistencia efectiva en un Puesto de Coordinación: quien está asignado ahora al turno en curso. */
+    @GET @Path("/coordination-posts/{id}/effective-absence-options")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
+    public List<EffectiveAbsenceCollaborator> coordinationEffectiveAbsenceOptions(@PathParam("id") UUID id) {
+        CoordinationPost post = coordinationPost(id);
+        return effectiveHolders(ShiftOccurrenceEntity.list(
+                "instanceCountryId=?1 and coordinationPostId=?2 and startsAt<=?3 and endsAt>?3 order by startsAt",
+                tenant.instanceCountryId(), id, Instant.now()), post.id, post.code, post.name);
+    }
+
+    /** Turnos y reemplazos de un Puesto de Coordinación. Solo ofrece el cargo del Puesto: supervisores o monitores. */
+    @GET @Path("/coordination-posts/{id}/coverage-options")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
+    public CoverageOptions coordinationCoverageOptions(@PathParam("id") UUID id, @QueryParam("shiftId") UUID currentShiftId,
+                                                       @QueryParam("employeeId") UUID absentEmployeeId) {
+        CoordinationPost post = coordinationPost(id);
+        Instant now = Instant.now();
+        return coverage(ShiftOccurrenceEntity.list(
+                "instanceCountryId=?1 and coordinationPostId=?2 and required=true and endsAt>?3 and startsAt<?4 order by startsAt, id",
+                tenant.instanceCountryId(), id, now, now.plus(Duration.ofDays(30))), now, currentShiftId, absentEmployeeId,
+                post.companyId, null, null, rolePolicy.coordinationRequiredRole(post.postType));
+    }
+
+    private CoordinationPost coordinationPost(UUID id) {
+        CoordinationPost post = CoordinationPost.find("id=?1 and instanceCountryId=?2", id, tenant.instanceCountryId()).firstResult();
+        if (post == null) throw new NotFoundException("Puesto de Coordinación no encontrado");
+        scope.requireCompanyForCompanyRoles(post.companyId);
+        return post;
+    }
+
+    /**
+     * Turno en curso y próximos turnos de un Puesto, con quienes los pueden cubrir. En Coordinación no hay Punto ni Puesto de
+     * cliente ({@code pointId} y {@code postId} nulos) y solo se ofrece el cargo que pide el Puesto ({@code requiredRole}).
+     */
+    private CoverageOptions coverage(List<ShiftOccurrenceEntity> targetShifts, Instant now, UUID currentShiftId, UUID absentEmployeeId,
+                                     UUID companyId, UUID pointId, UUID postId, String requiredRole) {
         ShiftOccurrenceEntity current = currentShift(targetShifts, now, currentShiftId);
         boolean currentShiftAllowed=coverageRolePolicy.canCoverCurrentShift();
         boolean futureShiftAllowed=coverageRolePolicy.canCoverFutureShift();
@@ -300,10 +376,11 @@ public class OperationResource {
 
         List<EmployeeOperationalSnapshot> snapshots = EmployeeOperationalSnapshot.list(
                 "instanceCountryId=?1 and companyId=?2 and employmentStatus='ACTIVE' order by updatedFromSourceAt desc",
-                tenant.instanceCountryId(), point.companyId);
+                tenant.instanceCountryId(), companyId);
         Map<UUID,EmployeeOperationalSnapshot> employees = new LinkedHashMap<>();
         for (EmployeeOperationalSnapshot employee : snapshots)
-            if (rolePolicy.isAssignable(employee.roleCode)) employees.putIfAbsent(employee.employeeId, employee);
+            if (rolePolicy.isAssignable(employee.roleCode) && (requiredRole == null || rolePolicy.matchesRequiredRole(requiredRole, employee.roleCode)))
+                employees.putIfAbsent(employee.employeeId, employee);
         List<EmployeeUnavailabilitySnapshot> unavailable = employees.isEmpty() ? List.of() : EmployeeUnavailabilitySnapshot.list(
                 "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",
                 tenant.instanceCountryId(), employees.keySet(), windowEnd, windowStart);

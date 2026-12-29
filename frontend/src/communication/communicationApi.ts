@@ -46,8 +46,9 @@ export type SendRequest = { clientRequestId: string; companyId: string; target: 
   /** Llenado automático: el PDF es la plantilla y cada destinatario recibe su copia con sus datos en estas posiciones. */
   pdfFields?: PdfField[] };
 /** Datos del colaborador que Comando puede escribir en el PDF del Comunicado Oficial. */
-export type PdfFieldKey = 'FULL_NAME' | 'IDENTIFICATION' | 'ROLE' | 'EMPLOYMENT_START' | 'COMPANY' | 'ISSUE_DATE';
-/** page desde 0; x, y: esquina superior izquierda del texto como fracción (0 a 1) de la página; size: puntos. */
+export type PdfFieldKey = 'FULL_NAME' | 'IDENTIFICATION' | 'ROLE' | 'EMPLOYMENT_START' | 'COMPANY' | 'ISSUE_DATE' | 'SIGNATURE';
+/** page desde 0; x, y: esquina superior izquierda del texto como fracción (0 a 1) de la página; size: puntos.
+ *  SIGNATURE no se escribe en el PDF: x, y son el centro de la firma y viajan a SGI Operador (signaturePosition). */
 export type PdfField = { field: PdfFieldKey; page: number; x: number; y: number; size: number };
 export type SendResult = { messageId: string; mode: string; recipientsTotal: number; unreachable: { employeeId: string; fullName: string; reason: string }[]; conversations: { conversationId: string; employeeId: string }[] };
 export type MessageDetail = { messageId: string; mode: string; target: string; text: string | null; deliveryStatus: string; counts: { total: number; sent: number; delivered: number; read: number; failed: number }; recipients: { chatMessageId: string; conversationId: string; fullName: string; status: string; failureReason: string | null}[]; attachments: Attachment[] };

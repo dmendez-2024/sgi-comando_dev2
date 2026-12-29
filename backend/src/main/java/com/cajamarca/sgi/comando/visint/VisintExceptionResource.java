@@ -73,14 +73,30 @@ public class VisintExceptionResource {
                                 */
                                String sanctionStatus,
                                /** Solo en la página: incidente más reciente notificado desde la excepción (null si no tiene). */
-                               com.cajamarca.sgi.comando.operation.LinkedIncident incident) {
+                               com.cajamarca.sgi.comando.operation.LinkedIncident incident,
+                               /** Relevo que además se registró tarde: es el mismo caso, con una sola fila y una sola decisión. null en lo demás. */
+                               com.cajamarca.sgi.comando.operation.NonComplianceResource.LateRelief late) {
         ExceptionRow withIncident(com.cajamarca.sgi.comando.operation.LinkedIncident linked) {
             return new ExceptionRow(reviewId, executionId, module, validationType, groupName, taskName, employeeName, executedAt, reviewedAt,
                 companyId, companyName, companyCode, clientName, city, pointName, postName, findings, reasonCode, matchScore, matchThreshold,
                 simulated, status, monitorDecision, monitorComment, monitorBy, monitorAt, monitorRole, pointId, postId, employeeId, documents, documentRefs,
-                patrol, relief, consoleStatus, agentObservation, observationReason, management, sanctionStatus, linked);
+                patrol, relief, consoleStatus, agentObservation, observationReason, management, sanctionStatus, linked, late);
+        }
+        /**
+         * El estado sale de los dos motivos: pendiente mientras falte decidir las fotos; después, si la tardanza ya tiene su incidente
+         * emitido, el caso está rechazado (con la sanción de cualquiera de los dos). Igual que console_status y has_sanction en la página.
+         */
+        ExceptionRow withLate(com.cajamarca.sgi.comando.operation.NonComplianceResource.LateRelief found) {
+            boolean issued = found.incident() != null && !"DRAFT".equals(found.incident().status()) && !"PENDING".equals(consoleStatus);
+            String sanction = issued && (sanctionStatus == null || DEAD_SANCTIONS.contains(sanctionStatus)) && found.incident().sanctionStatus() != null
+                ? found.incident().sanctionStatus() : sanctionStatus;
+            return new ExceptionRow(reviewId, executionId, module, validationType, groupName, taskName, employeeName, executedAt, reviewedAt,
+                companyId, companyName, companyCode, clientName, city, pointName, postName, findings, reasonCode, matchScore, matchThreshold,
+                simulated, status, monitorDecision, monitorComment, monitorBy, monitorAt, monitorRole, pointId, postId, employeeId, documents, documentRefs,
+                patrol, relief, issued ? "CONFIRMED" : consoleStatus, agentObservation, observationReason, management, sanction, incident, found);
         }
     }
+    private static final Set<String> DEAD_SANCTIONS = Set.of("ANNULLED", "REJECTED");
     public record DocumentRef(UUID executionId, String name) {}
     public record ReliefObservation(UUID reviewId, UUID executionId, String validationType, String name, String reasonCode, Double matchScore,
                                     double matchThreshold, boolean simulated, Instant executedAt, Instant reviewedAt, String monitorDecision,
@@ -126,7 +142,58 @@ public class VisintExceptionResource {
             TaskExecution x = TaskExecution.findById(r.taskExecutionId);
             out.add(view(r, x, (UUID) row[1], str(row[2]), str(row[3]), str(row[4]), str(row[5]), str(row[6])));
         }
-        return out;
+        return withLate(out, companies);
+    }
+
+    /** Une a cada relevo observado su registro tardío (mismo turno y mismo agente), que ya no sale en una fila aparte. */
+    private List<ExceptionRow> withLate(List<ExceptionRow> rows, Set<UUID> companies) {
+        Map<UUID, UUID> assignments = new HashMap<>();
+        for (ExceptionRow e : rows) if (e.relief() != null) {
+            TaskExecution x = TaskExecution.findById(e.executionId());
+            if (x.assignmentId != null) assignments.put(e.reviewId(), x.assignmentId);
+        }
+        if (assignments.isEmpty()) return rows;
+        Map<String, com.cajamarca.sgi.comando.operation.NonComplianceResource.LateRelief> late = new HashMap<>();
+        for (var l : com.cajamarca.sgi.comando.operation.NonComplianceResource.lateReliefs(em, tenant.instanceCountryId(), companies, scope.username(), assignments.values()))
+            late.put(l.assignmentId() + ":" + l.employeeId(), l);
+        return rows.stream().map(e -> {
+            var found = late.get(assignments.get(e.reviewId()) + ":" + e.employeeId());
+            return found == null ? e : e.withLate(found);
+        }).toList();
+    }
+
+    /** Excepciones VISINT de los relevos registrados tarde de esas asignaciones, por el id de su incumplimiento («RELEVO:…»). */
+    @SuppressWarnings("unchecked")
+    public Map<String, ExceptionRow> lateReliefCases(Collection<UUID> assignmentIds) {
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty() || assignmentIds.isEmpty()) return Map.of();
+        List<Object[]> rows = em.createNativeQuery("""
+            select distinct on (t.assignment_id, t.employee_id) r.id, p.company_id, co.name as company_name, co.code as company_code, p.client_name, p.city, p.name as point_name
+              from visual_review r
+              join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
+              join point p on p.id=t.point_id and p.instance_country_id=t.instance_country_id
+              left join company co on co.id=p.company_id and co.instance_country_id=p.instance_country_id
+             where r.instance_country_id=:tenant and r.status='FAILED' and p.company_id in (:companies) and t.group_id is not null
+               and t.assignment_id in (:assignments) and %s %s
+               and t.group_id in (select rs.id from operator_relief_submission rs where rs.instance_country_id=:tenant and rs.assignment_id in (:assignments))
+             order by t.assignment_id, t.employee_id, case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id
+            """.formatted(IS_RELIEF, EXCEPTION_FILTERS)).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
+            .setParameter("assignments", assignmentIds).getResultList();
+        List<ExceptionRow> out = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            VisualReview r = VisualReview.findById(row[0]);
+            out.add(view(r, TaskExecution.findById(r.taskExecutionId), (UUID) row[1], str(row[2]), str(row[3]), str(row[4]), str(row[5]), str(row[6])));
+        }
+        Map<String, ExceptionRow> byCase = new HashMap<>();
+        for (ExceptionRow e : withIncidents(withLate(out, companies), companies)) if (e.late() != null) byCase.put(e.late().caseId(), e);
+        return byCase;
+    }
+
+    /** El incidente de cada fila viaja con ella: la pantalla ya no lo pide aparte con los ids en la dirección (el firewall la bloqueaba). */
+    private List<ExceptionRow> withIncidents(List<ExceptionRow> rows, Set<UUID> companies) {
+        Map<String, com.cajamarca.sgi.comando.operation.LinkedIncident> incidents = com.cajamarca.sgi.comando.operation.IncidentNotificationResource
+            .visintIncidents(em, tenant.instanceCountryId(), companies, scope.username(), rows.stream().flatMap(e -> caseReviewIds(e).stream()).toList());
+        return rows.stream().map(e -> e.withIncident(caseIncident(e, incidents))).toList();
     }
 
     /**
@@ -151,8 +218,11 @@ public class VisintExceptionResource {
     static final String IN_RANGE = "((r.reviewed_at>=:start and r.reviewed_at<:end) or (" + IS_RELIEF + " and t.group_id in ("
         + "select t5.group_id from task_execution t5 join visual_review r5 on r5.task_execution_id=t5.id and r5.instance_country_id=t5.instance_country_id"
         + " where r5.instance_country_id=:tenant and r5.status='FAILED' and " + IS_RELIEF.replace("t.", "t5.") + " and r5.reviewed_at>=:start and r5.reviewed_at<:end)))";
+    /** Asignaciones cuyo relevo tiene alguna foto rechazada por VISINT en el período. */
+    private static final String REVIEWED_RELIEFS = "select t6.assignment_id from task_execution t6 join visual_review r6 on r6.task_execution_id=t6.id and r6.instance_country_id=t6.instance_country_id"
+        + " where r6.instance_country_id=:tenant and r6.status='FAILED' and t6.assignment_id is not null and " + IS_RELIEF.replace("t.", "t6.") + " and r6.reviewed_at>=:start and r6.reviewed_at<:end";
     /** Códigos VIS-… de todas las revisiones del caso: se encuentra con cualquiera, no solo con el que muestra la fila. */
-    static final String GROUP_CODES = "string_agg('VIS-'||upper(left(r.id::text,8)),' ') over (partition by " + VISITOR_GROUP + ")";
+    public static final String GROUP_CODES = "string_agg('VIS-'||upper(left(r.id::text,8)),' ') over (partition by " + VISITOR_GROUP + ")";
 
     /**
      * Los documentos de un visitante son alternativos (puede ingresar con cualquiera): si otro documento del mismo registro ya
@@ -202,7 +272,7 @@ public class VisintExceptionResource {
         + " else 'DISCARDED' end";
     public static final String CLOSED_LAST ="case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end";
     /** Código del incidente emitido desde la excepción: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
-    static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
+    public static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
         + " and li.payload_json like '%\"visintReviewId\"%' and position(cast(li.payload_json as jsonb)->>'visintReviewId' in x.group_ids)>0),'')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS =
         new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
@@ -247,10 +317,18 @@ public class VisintExceptionResource {
             .of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", rangeStart); params.put("end", rangeEnd);
+        params.putAll(com.cajamarca.sgi.comando.operation.NonComplianceResource.lateReliefParams(em, tenant.instanceCountryId(), Instant.now()));
         String body = " " + """
-             from (select r.id, p.company_id, co.name as company_name, co.code as company_code, p.client_name, p.city,
+             from (select y.id, y.company_id, y.company_name, y.company_code, y.client_name, y.city, y.point_name, y.post_name, y.employee_name,
+                          y.findings, y.reviewed_at, y.monitor_at, y.management, y.has_observation, y.group_ids,
+                          -- Relevo que además se registró tarde (lr): un solo caso, con el estado, los códigos y la fecha de los dos.
+                          case when y.case_status<>'PENDING' and lr.handled then 'CONFIRMED' else y.case_status end as console_status,
+                          (y.has_sanction or coalesce(lr.live_sanction,false)) as has_sanction,
+                          concat_ws(' ', y.codes, lr.texts) as codes, coalesce(lr.expected_from, y.reviewed_at) as fact_at
+             from (select r.id, t.assignment_id, t.employee_id, (%s and t.group_id is not null) as is_relief,
+                          p.company_id, co.name as company_name, co.code as company_code, p.client_name, p.city,
                           p.name as point_name, po.name as post_name, coalesce(e.full_name,t.username) as employee_name,
-                          r.findings, r.reviewed_at, r.monitor_at, %s as console_status,
+                          r.findings, r.reviewed_at, r.monitor_at, %s as case_status,
                           'Efectuado' as management,
                           -- Toda excepción es una foto bajo el umbral de VISINT: siempre «Efectuado (con obs)».
                           (r.status='FAILED') as has_observation,
@@ -265,15 +343,17 @@ public class VisintExceptionResource {
                    left join employee_operational_snapshot e on e.employee_id=t.employee_id and e.instance_country_id=t.instance_country_id
                    where r.instance_country_id=:tenant and r.status='FAILED' and p.company_id in (:companies)
                      and %s
-                     %s) x
-             where rn=1 and reviewed_at>=:start and reviewed_at<:end""".formatted(CONSOLE_STATUS, HAS_LIVE_SANCTION, VISITOR_GROUP, GROUP_CODES, VISITOR_GROUP, VISITOR_GROUP, IN_RANGE, EXCEPTION_FILTERS) + where
+                     %s) y
+             left join (%s) lr on y.is_relief and lr.assignment_id=y.assignment_id and lr.employee_id=y.employee_id
+             where y.rn=1 and y.reviewed_at>=:start and y.reviewed_at<:end) x where true""".formatted(IS_RELIEF, CONSOLE_STATUS, HAS_LIVE_SANCTION, VISITOR_GROUP, GROUP_CODES, VISITOR_GROUP, VISITOR_GROUP, IN_RANGE, EXCEPTION_FILTERS,
+                com.cajamarca.sgi.comando.operation.NonComplianceResource.lateReliefs(REVIEWED_RELIEFS)) + where
             + com.cajamarca.sgi.comando.operation.ConsoleStateFilter.forVisint(management, visintState, monitoring);
         Query count = em.createNativeQuery("select count(*)" + body);
         params.forEach(count::setParameter);
         long total = ((Number) count.getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
         Query pageQuery = em.createNativeQuery("select id, company_id, company_name, company_code, client_name, city, point_name" + body
-            + " order by " + CLOSED_LAST + ", reviewed_at desc, id limit :limit offset :offset");
+            + " order by " + CLOSED_LAST + ", fact_at desc, id limit :limit offset :offset");
         params.forEach(pageQuery::setParameter);
         pageQuery.setParameter("limit", limit).setParameter("offset", offset);
         List<Object[]> rows = pageQuery.getResultList();
@@ -283,10 +363,7 @@ public class VisintExceptionResource {
             TaskExecution x = TaskExecution.findById(r.taskExecutionId);
             out.add(view(r, x, (UUID) row[1], str(row[2]), str(row[3]), str(row[4]), str(row[5]), str(row[6])));
         }
-        // El incidente de cada fila viaja con ella: la pantalla ya no lo pide aparte con los ids en la dirección (el firewall la bloqueaba).
-        Map<String, com.cajamarca.sgi.comando.operation.LinkedIncident> incidents = com.cajamarca.sgi.comando.operation.IncidentNotificationResource
-            .visintIncidents(em, tenant.instanceCountryId(), companies, scope.username(), out.stream().flatMap(e -> caseReviewIds(e).stream()).toList());
-        return new ConsolePage<>(out.stream().map(e -> e.withIncident(caseIncident(e, incidents))).toList(), total);
+        return new ConsolePage<>(withIncidents(withLate(out, companies), companies), total);
     }
 
     /** Revisiones de la fila: la propia primero y, en un relevo, las demás observaciones del mismo relevo. */
@@ -333,6 +410,20 @@ public class VisintExceptionResource {
         + ", (r.monitor_decision is null) undecided, row_number() over (partition by " + VISITOR_GROUP + " order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) rn " + PENDING_JOINS
         + " and r.status='FAILED' and (r.monitor_decision is null or " + IS_RELIEF + ") " + EXCEPTION_FILTERS + ") h where rn=1 and undecided"
         + " union all select r.id::text id,'VIS-'||upper(left(r.id::text,8)) codes,'ESCALATED' kind," + PENDING_COLUMNS + " " + PENDING_JOINS + " and r.status='ERROR_FINAL'";
+    /**
+     * Con texto de búsqueda, el relevo que además se registró tarde se encuentra también por los datos de la tardanza (REV-…, su incidente),
+     * igual que en la bandeja; sin texto no hace falta y no se consulta.
+     */
+    private String pendingUnion(String query, Map<String, Object> params) {
+        if (query == null || query.isBlank()) return PENDING_UNION;
+        params.putAll(com.cajamarca.sgi.comando.operation.NonComplianceResource.lateReliefParams(em, tenant.instanceCountryId(), Instant.now()));
+        return PENDING_UNION.replace("select " + PENDING_OUT + " from (select r.id::text id,",
+                "select " + PENDING_OUT.replace("codes,", "concat_ws(' ',codes,late_texts) codes,") + " from (select " + IS_RELIEF + " relief_case, t.assignment_id relief_assignment, t.employee_id relief_employee, r.id::text id,")
+            .replace(") h where rn=1", ") h left join (select z.assignment_id late_assignment, z.employee_id late_employee, z.texts late_texts from ("
+                + com.cajamarca.sgi.comando.operation.NonComplianceResource.lateReliefs(PENDING_RELIEFS) + ") z) lr on relief_case and late_assignment=relief_assignment and late_employee=relief_employee where rn=1");
+    }
+    private static final String PENDING_RELIEFS = "select t7.assignment_id from task_execution t7 join visual_review r7 on r7.task_execution_id=t7.id and r7.instance_country_id=t7.instance_country_id"
+        + " where r7.instance_country_id=:tenant and r7.status='FAILED' and r7.monitor_decision is null and t7.assignment_id is not null and " + IS_RELIEF.replace("t.", "t7.");
     static final ConsolePage.Filters.Columns PENDING_FILTERS = new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
         "post_name", "employee_name", "kind", "concat_ws(' ',codes,client_name,point_name,post_name,employee_name,findings)");
 
@@ -359,7 +450,7 @@ public class VisintExceptionResource {
         Map<String, Object> params = new LinkedHashMap<>();
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, kind).where(PENDING_FILTERS, params);
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
-        List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select kind,count(*) from (" + PENDING_UNION + ") x where true" + where + " group by kind"), params)
+        List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select kind,count(*) from (" + pendingUnion(query, params) + ") x where true" + where + " group by kind"), params)
             .getResultList();
         Map<String, Long> by = new HashMap<>();
         for (Object[] r : rows) by.put(String.valueOf(r[0]), ((Number) r[1]).longValue());
@@ -381,7 +472,7 @@ public class VisintExceptionResource {
         Map<String, Object> params = new LinkedHashMap<>();
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, kind).where(PENDING_FILTERS, params);
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
-        String body = " from (" + PENDING_UNION + ") x where true" + where;
+        String body = " from (" + pendingUnion(query, params) + ") x where true" + where;
         Query count = em.createNativeQuery("select count(*)" + body);
         params.forEach(count::setParameter);
         long total = ((Number) count.getSingleResult()).longValue();
@@ -504,7 +595,7 @@ public class VisintExceptionResource {
     private ExceptionRow reload(VisualReview r, TaskExecution x, PointEntity point) {
         Object[] c = (Object[]) em.createNativeQuery("select name, code from company where id=:id and instance_country_id=:t")
             .setParameter("id", point.companyId).setParameter("t", tenant.instanceCountryId()).getResultStream().findFirst().orElse(new Object[2]);
-        return view(r, x, point.companyId, str(c[0]), str(c[1]), point.clientName, point.city, point.name);
+        return withLate(List.of(view(r, x, point.companyId, str(c[0]), str(c[1]), point.clientName, point.city, point.name)), Set.of(point.companyId)).getFirst();
     }
 
     /** Nombre de quien decidió (empleado o perfil del usuario), como en la trazabilidad del caso; si no lo hay, el usuario. */
@@ -545,14 +636,14 @@ public class VisintExceptionResource {
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
             decision, comment, monitorName(by), at, role, x.pointId, x.postId, x.employeeId,
             refs.stream().map(DocumentRef::name).toList(), refs, round, relief, consoleStatus(decision, round, r, x), agentObservation(x), observationReason(x), "Efectuado",
-            VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null, null);
+            VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null, null, null);
     }
 
     /**
      * La revisión r tiene un incidente emitido (no borrador) con una sanción vigente: mismo criterio que {@link #sanctionStatus}
      * con rejectedState de la pantalla («Rechazado con sanción»). Subconsulta sin correlación: se resuelve una sola vez.
      */
-    static final String HAS_LIVE_SANCTION = """
+    public static final String HAS_LIVE_SANCTION = """
         r.id::text in (select cast(i.payload_json as jsonb)->>'visintReviewId' from sanction s
           join incident_notification i on i.id=s.origin_id and i.instance_country_id=s.instance_country_id
          where s.instance_country_id=:tenant and s.origin_type='INCIDENT' and i.status<>'DRAFT' and s.status not in ('ANNULLED','REJECTED')

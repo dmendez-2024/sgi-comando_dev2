@@ -37,7 +37,8 @@ public class MonitorShiftScope {
      * persona_id del monitor: el del token de IDENT; si entró con usuario UAT (sin IDENT), el del empleado vinculado a ese usuario
      * en operator_employee_binding, igual que hace SGI Operador con sus usuarios de prueba.
      */
-    Long persona() {
+    public Long persona() {
+        if (identity.isAnonymous()) return null;
         Long fromToken = IdentIdentity.personaId(identity);
         if (fromToken != null) return fromToken;
         @SuppressWarnings("unchecked")

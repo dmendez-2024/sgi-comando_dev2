@@ -38,6 +38,7 @@ public class OperatorCommunicationResource {
     @Inject CommunicationReceipts receipts;
     @Inject CommunicationAttachments attachments;
     @Inject CommunicationOfficialService official;
+    @Inject CommunicationOfficialPdf officialPdf;
 
     public record RoomView(UUID id, String type, String title, String subtitle, boolean pinned, int sortOrder, boolean readOnly,
                            boolean canReply, String replyBlockedReason, Instant lastMessageAt, String lastMessageFrom,
@@ -45,7 +46,8 @@ public class OperatorCommunicationResource {
     public record SyncView(String cursor, boolean hasMore, Instant serverTime, List<Map<String, Object>> messages,
                            List<RoomView> conversations, List<CommunicationOfficialService.Notice> officialPending) {}
     public record PageView(List<Map<String, Object>> items, boolean hasMore) {}
-    /** stamp (opcional, solo con OFFICIAL_SIGN): dónde estampar la constancia; page desde 0, x/y fracción 0..1 del centro. */
+    /** stamp (opcional, solo con OFFICIAL_SIGN): dónde estampar la constancia; page desde 0, x/y fracción 0..1 del centro.
+     *  Si Comando configuró la posición de la firma (signaturePosition), esa prevalece. */
     public record ReceiptItem(UUID messageId, String status, StampPosition stamp) {
         public ReceiptItem(UUID messageId, String status) { this(messageId, status, null); }
     }
@@ -214,6 +216,7 @@ public class OperatorCommunicationResource {
     private List<Map<String, Object>> payloads(UUID t, List<CommunicationChatMessage> rows, boolean onShift) {
         if (rows.isEmpty()) return List.of();
         Map<UUID, List<CommunicationAttachments.View>> files = attachments.forChatMessages(rows);
+        Map<UUID, PdfIdentificationStamp.Placement> signatures = officialPdf.signaturePositions(rows);
         Map<UUID, CommunicationConversation> conversations = new HashMap<>();
         List<UUID> ids = rows.stream().filter(m -> !CommunicationChatMessage.ONE_WAY.equals(m.kind)).map(m -> m.conversationId).distinct().toList();
         if (!ids.isEmpty()) CommunicationConversation.<CommunicationConversation>list("id in ?1", ids).forEach(c -> conversations.put(c.id, c));
@@ -223,7 +226,8 @@ public class OperatorCommunicationResource {
             boolean broadcast = CommunicationChatMessage.ONE_WAY.equals(m.kind);
             CommunicationConversation c = broadcast ? null : conversations.get(m.conversationId);
             boolean reply = c != null && c.agentVisible && CommunicationConversation.OPEN.equals(c.status) && onShift;
-            out.add(CommunicationPayloads.agentMessage(m, c, roomName, reply, files.getOrDefault(m.id, List.of())));
+            out.add(CommunicationPayloads.agentMessage(m, c, roomName, reply, files.getOrDefault(m.id, List.of()),
+                signatures.get(m.messageId)));
         }
         return out;
     }

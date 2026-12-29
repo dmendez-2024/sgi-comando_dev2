@@ -15,8 +15,18 @@ import java.util.UUID;
 public class ProgrammedAbsenceCollaborators {
     @Inject EntityManager em;
 
-    @SuppressWarnings("unchecked")
     public List<OperationResource.CollaboratorRow> list(UUID tenantId, UUID pointId, Instant now) {
+        return query("join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id", "po.point_id=:target", tenantId, pointId, now);
+    }
+
+    /** Lo mismo para un Puesto de Coordinación (Supervisión o Monitoreo), que no tiene Punto. */
+    public List<OperationResource.CollaboratorRow> listCoordination(UUID tenantId, UUID coordinationPostId, Instant now) {
+        return query("join coordination_post po on po.id=sh.coordination_post_id and po.instance_country_id=sh.instance_country_id", "po.id=:target",
+            tenantId, coordinationPostId, now);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<OperationResource.CollaboratorRow> query(String postJoin, String target, UUID tenantId, UUID targetId, Instant now) {
         List<Object[]> rows = em.createNativeQuery("""
             select employee_id, full_name, role_code, post_name, starts_at
             from (
@@ -28,16 +38,16 @@ public class ProgrammedAbsenceCollaborators {
                 join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
                     and ap.status='PUBLISHED'
                 join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
-                join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+                %s
                 left join employee_operational_snapshot e on e.employee_id=coalesce(a.actual_employee_id,a.employee_id)
                     and e.instance_country_id=a.instance_country_id
-                where a.instance_country_id=:tenant and po.point_id=:point and a.status<>'REMOVED'
+                where a.instance_country_id=:tenant and %s and a.status<>'REMOVED'
                   and coalesce(a.actual_employee_id,a.employee_id) is not null
                   and sh.starts_at>:now and sh.starts_at<=:until
                 order by coalesce(a.actual_employee_id,a.employee_id),sh.starts_at,sh.id,a.id
             ) upcoming
             order by starts_at,full_name,employee_id
-            """).setParameter("tenant", tenantId).setParameter("point", pointId)
+            """.formatted(postJoin, target)).setParameter("tenant", tenantId).setParameter("target", targetId)
             .setParameter("now", now).setParameter("until", now.plus(Duration.ofDays(14))).getResultList();
         return rows.stream().map(r -> new OperationResource.CollaboratorRow(
             r[0] instanceof UUID id ? id : UUID.fromString(r[0].toString()), (String) r[1], (String) r[2],

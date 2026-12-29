@@ -104,7 +104,8 @@ public class AssignmentResource {
     public record TransferRequest(UUID employeeId,UUID destinationCompanyId,String reasonCode,String observations) {}
     public record TransferDecisionRequest(String note) {}
     public record CompanyTransferDto(UUID id,UUID employeeId,String employeeName,String roleCode,BigDecimal idScore,UUID originCompanyId,String originCompanyName,UUID destinationCompanyId,String destinationCompanyName,String reasonCode,String reasonLabel,String observations,String status,String initiatedBy,Instant initiatedAt,String decisionBy,Instant decisionAt,String decisionNote,Instant effectiveAt,int releasedFutureAssignments,String rrhhSyncStatus) {}
-    public record AssignmentAuditDto(String postCode, String postName, String shiftName, Instant startsAt, String assignmentStatus, String actor) {}
+    /** clientName y pointName: null si es un puesto de Coordinación, que no pertenece a un Punto. */
+    public record AssignmentAuditDto(String postCode, String postName, String shiftName, Instant startsAt, String assignmentStatus, String actor, String clientName, String pointName) {}
     public record CoverageCompanyDto(UUID companyId, String companyName, int posts, int uncoveredPoints, int requiredShifts, int assignedShifts, int unassignedShifts, double coveragePct,
                                      Integer publishedRequiredShifts, Integer publishedAssignedShifts, Double publishedCoveragePct, String planStatus) {}
     public record CoverageResponse(LocalDate weekStart, List<CoverageCompanyDto> companies, int totalRequiredShifts, int totalAssignedShifts, int totalUnassignedShifts, int totalUncoveredPoints, double overallCoveragePct) {}
@@ -403,7 +404,12 @@ public class AssignmentResource {
         List<OperationalAssignmentEntity> recent=worked.stream().map(r->(OperationalAssignmentEntity)r[0]).toList();
         Map<UUID,ShiftOccurrenceEntity> shifts=worked.stream().map(r->(ShiftOccurrenceEntity)r[1]).collect(Collectors.toMap(s->s.id,s->s,(x,y)->x));Set<UUID> postIds=shifts.values().stream().map(s->s.postId).filter(Objects::nonNull).collect(Collectors.toSet());Map<UUID,PostEntity> posts=postIds.isEmpty()?Map.of():PostEntity.<PostEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),postIds).stream().collect(Collectors.toMap(x->x.id,x->x));
         Set<UUID> coordinationPostIds=shifts.values().stream().map(s->s.coordinationPostId).filter(Objects::nonNull).collect(Collectors.toSet());Map<UUID,CoordinationPost> coordinationPosts=coordinationPostIds.isEmpty()?Map.of():CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),coordinationPostIds).stream().collect(Collectors.toMap(x->x.id,x->x));
-        List<AssignmentAuditDto> audits=recent.stream().map(a->{ShiftOccurrenceEntity sh=shifts.get(a.shiftOccurrenceId);PostEntity post=sh==null||sh.postId==null?null:posts.get(sh.postId);CoordinationPost cp=sh==null||sh.coordinationPostId==null?null:coordinationPosts.get(sh.coordinationPostId);return new AssignmentAuditDto(post!=null?post.code:cp!=null?cp.code:"—",post!=null?post.name:cp!=null?cp.name:"—",sh==null?"—":sh.shiftName,sh==null?null:sh.startsAt,a.status,a.actualAssignedByUsername!=null?a.actualAssignedByUsername:a.assignedByUsername);}).toList();
+        Set<UUID> pointIds=posts.values().stream().map(p->p.pointId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID,PointEntity> workedPoints=pointIds.isEmpty()?Map.of():PointEntity.<PointEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),pointIds).stream().collect(Collectors.toMap(p->p.id,p->p));
+        List<AssignmentAuditDto> audits=recent.stream().map(a->{ShiftOccurrenceEntity sh=shifts.get(a.shiftOccurrenceId);PostEntity post=sh==null||sh.postId==null?null:posts.get(sh.postId);CoordinationPost cp=sh==null||sh.coordinationPostId==null?null:coordinationPosts.get(sh.coordinationPostId);
+            PointEntity point=post==null||post.pointId==null?null:workedPoints.get(post.pointId);
+            return new AssignmentAuditDto(post!=null?post.code:cp!=null?cp.code:"—",post!=null?post.name:cp!=null?cp.name:"—",sh==null?"—":sh.shiftName,sh==null?null:sh.startsAt,a.status,a.actualAssignedByUsername!=null?a.actualAssignedByUsername:a.assignedByUsername,
+                point==null?null:point.clientName,point==null?null:point.name);}).toList();
         Company company=Company.find("id=?1 and instanceCountryId=?2",e.companyId,tenant.instanceCountryId()).firstResult();String direction=transfer==null?null:(viewingCompanyId!=null&&Objects.equals(transfer.destinationCompanyId,viewingCompanyId)?"INCOMING":"OUTGOING");
         return new EmployeeDetails(e.employeeId,e.fullName,e.roleCode,e.employmentStatus,e.idScore,e.preferredShift,e.photoKey,e.requiredChange,e.companyId,company==null?"—":company.name,e.employmentStartDate,skillDtos,unavs.stream().map(this::unavailabilityDto).toList(),audits,transfer==null?null:transferMini(transfer,direction),skills==null?null:skills.source,idTrend(employeeId));
     }
@@ -629,18 +635,13 @@ public class AssignmentResource {
         ShiftOccurrenceEntity shift=em.find(ShiftOccurrenceEntity.class,shiftId);
         if(shift==null||!tenant.instanceCountryId().equals(shift.instanceCountryId)||!Objects.equals(shift.postId,postId))
             throw new BadRequestException("El turno no corresponde al Puesto seleccionado.");
-        Instant coverageTime=Instant.now();
-        if(!shift.endsAt.isAfter(coverageTime))throw conflict("TURNO_FINALIZADO","El turno ya terminó y no admite cobertura.");
-        if(shift.startsAt.isAfter(coverageTime))coverageRolePolicy.requireFutureShiftPermission();
-        else coverageRolePolicy.requireCurrentShiftPermission();
+        requireCoverableNow(shift);
         PostEntity post=PostEntity.find("id=?1 and instanceCountryId=?2",postId,tenant.instanceCountryId()).firstResult();
         if(post==null||!Objects.equals(post.pointId,pointId))throw new BadRequestException("El Puesto no corresponde al Punto seleccionado.");
         PointEntity point=PointEntity.find("id=?1 and instanceCountryId=?2",pointId,tenant.instanceCountryId()).firstResult();
         if(point==null)throw new NotFoundException("Punto no encontrado");
         operationalScope.requireCompanyForCompanyRoles(point.companyId);
-        LocalDate weekStart=shift.startsAt.atZone(OPERATING_ZONE).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        AssignmentPlanEntity plan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),point.companyId,weekStart).firstResult();
-        if(plan==null||!"PUBLISHED".equals(plan.status))throw conflict("PLAN_NO_PUBLICADO","El turno no tiene un plan publicado que admita cobertura desde Consola.");
+        AssignmentPlanEntity plan=coveragePlan(point.companyId,shift);
         if(planShifts(plan).stream().noneMatch(candidate->candidate.id.equals(shiftId))){
             // Se explica por qué el turno quedó fuera del plan, en lugar de un mensaje genérico.
             String why=!"ACTIVE".equalsIgnoreCase(point.status)?"El Punto ya no está activo."
@@ -650,12 +651,48 @@ public class AssignmentResource {
                 :"El turno ya no forma parte del plan publicado del Punto (pudo regenerarse). Actualice la lista y elíjalo de nuevo.";
             throw conflict("TURNO_FUERA_DEL_PLAN",why);
         }
-        OperationalAssignmentEntity current=OperationalAssignmentEntity.find("instanceCountryId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),shiftId).firstResult();
+        return applyCoverage(plan,shift,employeeId,reason);
+    }
+
+    /**
+     * Lo mismo que assignIncidentCoverage para un turno de Coordinación (Supervisión o Monitoreo), que no tiene Cliente, Punto
+     * ni Puesto de cliente. El estado del Puesto, su Ruta y el cargo del reemplazo los valida assignInternal.
+     */
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
+    @Transactional
+    public AssignmentDto assignCoordinationCoverage(UUID coordinationPostId, UUID shiftId, UUID employeeId, String reason) {
+        ShiftOccurrenceEntity shift=em.find(ShiftOccurrenceEntity.class,shiftId);
+        if(shift==null||coordinationPostId==null||!tenant.instanceCountryId().equals(shift.instanceCountryId)||!Objects.equals(shift.coordinationPostId,coordinationPostId))
+            throw new BadRequestException("El turno no corresponde al Puesto de Coordinación seleccionado.");
+        requireCoverableNow(shift);
+        CoordinationPost post=CoordinationPost.find("id=?1 and instanceCountryId=?2",coordinationPostId,tenant.instanceCountryId()).firstResult();
+        if(post==null)throw new NotFoundException("Puesto de Coordinación no encontrado");
+        operationalScope.requireCompanyForCompanyRoles(post.companyId);
+        return applyCoverage(coveragePlan(post.companyId,shift),shift,employeeId,reason);
+    }
+
+    /** El turno no terminó y el perfil puede cubrirlo: en curso o futuro, según ya haya empezado. */
+    private void requireCoverableNow(ShiftOccurrenceEntity shift){
+        Instant coverageTime=Instant.now();
+        if(!shift.endsAt.isAfter(coverageTime))throw conflict("TURNO_FINALIZADO","El turno ya terminó y no admite cobertura.");
+        if(shift.startsAt.isAfter(coverageTime))coverageRolePolicy.requireFutureShiftPermission();
+        else coverageRolePolicy.requireCurrentShiftPermission();
+    }
+
+    private AssignmentPlanEntity coveragePlan(UUID companyId,ShiftOccurrenceEntity shift){
+        LocalDate weekStart=shift.startsAt.atZone(OPERATING_ZONE).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        AssignmentPlanEntity plan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),companyId,weekStart).firstResult();
+        if(plan==null||!"PUBLISHED".equals(plan.status))throw conflict("PLAN_NO_PUBLICADO","El turno no tiene un plan publicado que admita cobertura desde Consola.");
+        return plan;
+    }
+
+    private AssignmentDto applyCoverage(AssignmentPlanEntity plan,ShiftOccurrenceEntity shift,UUID employeeId,String reason){
+        OperationalAssignmentEntity current=OperationalAssignmentEntity.find("instanceCountryId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),shift.id).firstResult();
         if(current!=null&&Objects.equals(current.effectiveEmployeeId(),employeeId)){
             EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),employeeId).firstResult();
             if(employee!=null)return toAssignmentDto(current,employee);
         }
-        Response response=assignInternal(new AssignRequest(plan.id,shiftId,employeeId,null,reason),true);
+        Response response=assignInternal(new AssignRequest(plan.id,shift.id,employeeId,null,reason),true);
         if(response.getStatus()!=200)throw new WebApplicationException(response);
         return (AssignmentDto)response.getEntity();
     }
@@ -1503,7 +1540,7 @@ public class AssignmentResource {
         }
     }
 
-    private String coordinationRequiredRole(CoordinationPost post){return "SUPERVISION".equals(post.postType)?"SUPERVISOR_SEGURIDAD":"MONITOR";}
+    private String coordinationRequiredRole(CoordinationPost post){return rolePolicy.coordinationRequiredRole(post.postType);}
     private Integer cycleLength(String rotation){return "6-2".equals(rotation)?8:"6-1".equals(rotation)||"5-2".equals(rotation)?7:null;}
 
     /** Ancla del ciclo por Puesto: la fecha de su primera asignación viva (regla del 17/12: el ciclo empieza ahí). */

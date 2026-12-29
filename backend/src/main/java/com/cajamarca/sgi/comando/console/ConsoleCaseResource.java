@@ -135,16 +135,53 @@ public class ConsoleCaseResource {
             // Un caso VISINT puede reunir varias revisiones: los mensajes enviados desde cualquiera de ellas son del mismo caso.
             List<String> caseIds = List.of(id);
             if (id.startsWith("visint:")) caseIds = visint(t, uuid(id.substring("visint:".length())), out).stream().map(r -> "visint:" + r).toList();
+            boolean late = id.startsWith("visint:") && lateRelief(t, uuid(id.substring("visint:".length())), caseIds, out);
+            if (late) caseIds = List.of();
             else if (id.startsWith("panic:")) panic(t, uuid(id.substring("panic:".length())), out);
             else if (id.startsWith("noncompliance:")) {
                 String key = id.substring("noncompliance:".length());
                 nonCompliance(t, key, out);
                 incidents(t, key, false, false, out);
             }
-            messages(t, caseIds, out);
+            if (!caseIds.isEmpty()) messages(t, caseIds, out);
         }
         out.sort(Comparator.comparing(Event::at, Comparator.nullsLast(Comparator.naturalOrder())));
         return out;
+    }
+
+    /**
+     * El relevo observado por VISINT que además se registró tarde es un solo caso: su Historial suma a la evaluación y la decisión de las
+     * fotos las etapas del relevo, sus cambios de agente, los incidentes del turno y los mensajes enviados desde cualquiera de sus códigos.
+     * false si la excepción no es de un relevo tardío.
+     */
+    @SuppressWarnings("unchecked")
+    private boolean lateRelief(UUID t, UUID reviewId, List<String> caseIds, List<Event> out) {
+        List<Object[]> rows = em.createNativeQuery("select x.assignment_id, x.employee_id, p.company_id from visual_review r"
+                + " join task_execution x on x.id=r.task_execution_id and x.instance_country_id=r.instance_country_id"
+                + " join point p on p.id=x.point_id and p.instance_country_id=x.instance_country_id"
+                + " where r.instance_country_id=:t and r.id=:r and x.group_id is not null and x.assignment_id is not null and x.execution_type like 'RELIEF%'")
+            .setParameter("t", t).setParameter("r", reviewId).getResultList();
+        if (rows.isEmpty() || rows.getFirst()[2] == null) return false;
+        Object[] row = rows.getFirst();
+        UUID assignment = nullableUuid(row[0]), employee = nullableUuid(row[1]);
+        NonComplianceResource.LateRelief late = NonComplianceResource.lateReliefs(em, t, Set.of(nullableUuid(row[2])), "", List.of(assignment)).stream()
+            .filter(l -> employee != null && employee.equals(l.employeeId())).findFirst().orElse(null);
+        if (late == null) return false;
+        List<Event> steps = new ArrayList<>();
+        boolean several = relief(t, "noncompliance:" + late.caseId(), assignment, steps);
+        // El envío ya lo cuenta la parte de VISINT, con lo que escribió el agente.
+        steps.removeIf(e -> AGENT.equals(e.origin()) && e.state() != null && e.state().startsWith("Efectuado"));
+        incidents(t, "RELEVO:" + assignment, true, several, steps);
+        // Con más de un agente cada paso dice de quién es: la evaluación y la decisión de las fotos son del que envió el relevo.
+        if (several) { String name = agentName(t, employee); out.replaceAll(e -> e.of(name)); }
+        // El incidente que nació de los dos motivos ya está por el lado de VISINT: mismo momento y misma acción, con su código.
+        Set<String> told = new HashSet<>();
+        for (Event e : out) told.add(e.at() + "|" + e.state() + "|" + e.action());
+        for (Event e : steps) if (!told.contains(e.at() + "|" + e.state() + "|" + e.action())) out.add(e);
+        List<String> ids = new ArrayList<>(caseIds);
+        ids.addAll(reliefCaseIds(assignment));
+        messages(t, ids, "noncompliance:RELEVO:" + assignment + ":%", several, out);
+        return true;
     }
 
     /** Casos de relevo: el incumplimiento y las ejecuciones (preventivo, en curso, registrado) llevan el id de la asignación. */

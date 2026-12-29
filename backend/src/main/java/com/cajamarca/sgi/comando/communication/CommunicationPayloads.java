@@ -15,9 +15,11 @@ public final class CommunicationPayloads {
      * @param conversation conversación de la fila; se ignora en un ONE_WAY
      * @param roomName     nombre de la sala Cajamarca (solo ONE_WAY)
      * @param replyAllowed si el empleado puede responder ahora (DIRECT, en turno, conversación abierta)
+     * @param signaturePosition lugar de la firma configurado en Comando (null = no se configuró)
      */
     public static Map<String, Object> agentMessage(CommunicationChatMessage m, CommunicationConversation conversation, String roomName,
-                                                   boolean replyAllowed, List<CommunicationAttachments.View> attachments) {
+                                                   boolean replyAllowed, List<CommunicationAttachments.View> attachments,
+                                                   PdfIdentificationStamp.Placement signaturePosition) {
         boolean broadcast = CommunicationChatMessage.ONE_WAY.equals(m.kind);
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("messageId", m.id);
@@ -44,10 +46,13 @@ public final class CommunicationPayloads {
         //  - blocking=true          → bloquea toda la app hasta que el empleado abra el comunicado (su PDF, si trae).
         //  - signatureRequired=true → al abrir el PDF ofrece la firma digital.
         //  - ambos                  → bloquea hasta abrir el PDF Y firmarlo.
+        //  - signaturePosition      → {page, x, y} donde va la firma: page desde 0; x, y = centro, fracción 0..1 de la página
+        //                             desde la esquina superior izquierda (igual que «stamp» de la 0044). null = sin definir.
         // officialDocumentId: primer PDF adjunto (null si no es comunicado o no trae PDF).
         p.put("official", m.official);
         p.put("blocking", m.blocking);
         p.put("signatureRequired", m.signatureRequired);
+        p.put("signaturePosition", m.signatureRequired ? signaturePosition : null);
         p.put("officialDocumentId", !m.official || attachments == null ? null : attachments.stream()
             .filter(a -> CommunicationConfig.PDF.equals(a.contentType())).map(CommunicationAttachments.View::attachmentId).findFirst().orElse(null));
         return p;

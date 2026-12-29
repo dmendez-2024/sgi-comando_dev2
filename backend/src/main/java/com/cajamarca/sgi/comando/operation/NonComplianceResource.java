@@ -75,6 +75,7 @@ public class NonComplianceResource {
     @Inject EntityManager em;
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
+    @Inject com.cajamarca.sgi.comando.visint.VisintExceptionResource visint;
 
     public record Row(String id, String kind, UUID assignmentId, UUID employeeId, String employeeName, String employeeIdentification,
                       UUID companyId, String companyName, String companyCode, String clientName, String city,
@@ -92,16 +93,23 @@ public class NonComplianceResource {
                       /** Solo relevo registrado tarde: motivo de «(con obs)» (la tardanza y los activos dañados o no encontrados). */
                       String observationReason,
                       /** Solo en la página: incidente más reciente emitido desde el incumplimiento (null si no tiene). */
-                      LinkedIncident incident) {
+                      LinkedIncident incident,
+                      /** Relevo registrado tarde con fotos observadas por VISINT: es un solo caso, y se muestra con esa excepción. null en lo demás. */
+                      com.cajamarca.sgi.comando.visint.VisintExceptionResource.ExceptionRow visint) {
         Row withTimes(Instant opened, Instant changed, String reason) {
             return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
                 clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
-                title, label, shiftClosed, opened, changed, previous, reason, incident);
+                title, label, shiftClosed, opened, changed, previous, reason, incident, visint);
         }
         Row withIncident(LinkedIncident linked) {
             return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
                 clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
-                title, label, shiftClosed, openedAt, changedAt, previous, observationReason, linked);
+                title, label, shiftClosed, openedAt, changedAt, previous, observationReason, linked, visint);
+        }
+        Row withVisint(com.cajamarca.sgi.comando.visint.VisintExceptionResource.ExceptionRow found) {
+            return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
+                clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
+                title, label, shiftClosed, openedAt, changedAt, previous, observationReason, incident, found);
         }
     }
 
@@ -394,14 +402,8 @@ public class NonComplianceResource {
         + " group by 1) lk on lk.nc_id=x.id";
     /** Código del incidente emitido desde el incumplimiento: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
     static final String LINKED_INCIDENT_CODE = "coalesce(lk.codes,'')";
-    /** Como la pantalla: el incumplimiento ya gestionado (su incidente dejó de ser borrador) va al final. Usa LINKS (alias lk). */
-    static final String CLOSED_LAST = "case when coalesce(lk.last_status,'DRAFT')<>'DRAFT' then 1 else 0 end";
-    static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
-        "point_name", "post_name", RESPONSIBLE, CONSOLE_STATUS,
-        "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
-            + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE
-            // Por el agente anterior o su incidente se llega a la fila del turno, que ahora muestra al agente actual.
-            + ",(select string_agg((v->>'codes')||' '||(v->>'agent'),' ') from jsonb_array_elements(cast(previous as jsonb)) v))");
+    /** Los casos de los agentes anteriores del turno: por su nombre o su incidente se llega a la fila, que muestra al agente actual. */
+    private static final String PREVIOUS_TEXT = "(select string_agg((v->>'codes')||' '||(v->>'agent'),' ') from jsonb_array_elements(cast(x.previous as jsonb)) v)";
     /** Unión de los tipos sin el orden ni el tope del listado. El título y la etiqueta ya vienen calculados. */
     public static final String UNION = union(SQL);
     /** Igual, con una fila por cada agente que falló en el turno: las reincidencias cuentan la falta de cada uno. */
@@ -424,7 +426,8 @@ public class NonComplianceResource {
                                  @QueryParam("responsible") String responsible, @QueryParam("status") String status,
                                  @QueryParam("unhandled") String unhandled,
                                  @QueryParam("management") String management, @QueryParam("visintState") String visintState,
-                                 @QueryParam("monitoring") String monitoring, @QueryParam("withoutPendingVisint") String withoutPendingVisint) {
+                                 @QueryParam("monitoring") String monitoring, @QueryParam("withoutPendingVisint") String withoutPendingVisint,
+                                 @QueryParam("withoutVisintCase") String withoutVisintCase) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         Range r = range(from, to, LocalDate.now(ZONE));
@@ -434,8 +437,10 @@ public class NonComplianceResource {
         // Atención requerida solo cuenta los incumplimientos que aún requieren acción: los ya gestionados con un incidente que dejó de ser borrador quedan fuera.
         if ("true".equalsIgnoreCase(unhandled)) where += HANDLED_EXCLUSION;
         // Atención requerida (QA08): la patrulla que además tiene su excepción VISINT pendiente ya cuenta como VISINT; aquí no se repite.
-        if ("true".equalsIgnoreCase(withoutPendingVisint)) where += " and not (" + PENDING_VISINT_OVERLAP + ")";
-        where += ConsoleStateFilter.forNonCompliance(management, visintState, monitoring);
+        if ("true".equalsIgnoreCase(withoutPendingVisint)) where += " and not (" + PENDING_VISINT_OVERLAP + ") and not (" + IN_VISINT_ATTENTION + ")";
+        // Bandeja: el relevo tardío con fotos observadas es una sola fila, la de VISINT, con los dos motivos y una sola decisión.
+        if ("true".equalsIgnoreCase(withoutVisintCase)) where += " and not (" + IN_VISINT_ROW + ")";
+        where += states(management, visintState, monitoring);
         Instant now = Instant.now();
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);
@@ -444,18 +449,59 @@ public class NonComplianceResource {
         params.put("lateCoverageDue", now.minus(Duration.ofMinutes(lateGrace))); params.put("lateCoverageGrace", lateGrace);
         String source = " from (" + UNION + ") as x(" + PAGE_COLUMNS + ")", filtered = " where true" + where;
         long total = ((Number) ConsolePage.bind(em.createNativeQuery("select count(*)" + source
-            + (where.contains("lk.") ? LINKS : "") + filtered), params).getSingleResult()).longValue();
+            + (where.contains("lk.") ? LINKS : "") + (where.contains("vc.") ? VISINT_CASE : "") + filtered), params).getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
         Map<String, Object> pageParams = new LinkedHashMap<>(params);
         pageParams.put("limit", limit); pageParams.put("offset", offset);
-        // La página siempre une LINKS: el orden necesita saber si el incumplimiento ya tiene su incidente emitido.
-        List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + source + LINKS + filtered
+        // La página siempre une LINKS y VISINT_CASE: el orden necesita saber si el caso ya está cerrado.
+        List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + source + LINKS + VISINT_CASE + filtered
             + " order by " + CLOSED_LAST + ", expected_from desc, id limit :limit offset :offset"), pageParams).getResultList();
         List<Row> found = withReliefTimes(rows.stream().map(NonComplianceResource::row).toList(), now);
         // El incidente de cada fila viaja con ella: la pantalla ya no lo pide aparte con los ids en la dirección (el firewall la bloqueaba).
         Map<String, LinkedIncident> incidents = IncidentNotificationResource.nonComplianceIncidents(em, tenant.instanceCountryId(), companies,
             scope.username(), found.stream().map(Row::id).toList());
-        return new ConsolePage<>(found.stream().map(x -> x.withIncident(incidents.get(x.id()))).toList(), total);
+        return new ConsolePage<>(withVisintCases(found.stream().map(x -> x.withIncident(incidents.get(x.id()))).toList()), total);
+    }
+
+    static final String LATE_TITLE = "Relevo registrado tarde";
+    private static final String IS_LATE_RELIEF = "x.kind='RELEVO' and x.title='" + LATE_TITLE + "'";
+    /**
+     * Caso VISINT (alias vc) que reúne las fotos rechazadas del mismo relevo que la fila x, registrado tarde por ese agente: la fecha de su
+     * fila en Excepciones VISINT, su estado, sanción y códigos. vc en null si no es un relevo tardío o si VISINT no observó ninguna.
+     * Se llega a las fotos por el envío del relevo (group_id = id del envío), que tiene índice; assignment_id no lo tiene.
+     */
+    static final String VISINT_CASE = " left join lateral (select r.reviewed_at, " + com.cajamarca.sgi.comando.visint.VisintExceptionResource.CONSOLE_STATUS + " as case_status,"
+        + " bool_or(" + com.cajamarca.sgi.comando.visint.VisintExceptionResource.HAS_LIVE_SANCTION + ") over (partition by " + com.cajamarca.sgi.comando.visint.VisintExceptionResource.VISITOR_GROUP + ") as has_sanction, " + com.cajamarca.sgi.comando.visint.VisintExceptionResource.GROUP_CODES + " as codes,"
+        + " string_agg(r.id::text,',') over (partition by " + com.cajamarca.sgi.comando.visint.VisintExceptionResource.VISITOR_GROUP + ") as group_ids"
+        + " from visual_review r join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id"
+        + " where " + IS_LATE_RELIEF + " and r.instance_country_id=:tenant and r.status='FAILED' and t.group_id in (select rs.id from operator_relief_submission rs"
+        + " where rs.instance_country_id=:tenant and rs.assignment_id=x.assignment_id)"
+        + " and " + com.cajamarca.sgi.comando.visint.VisintExceptionResource.IS_RELIEF + " and t.assignment_id=x.assignment_id and t.employee_id=x.employee_id " + com.cajamarca.sgi.comando.visint.VisintExceptionResource.EXCEPTION_FILTERS
+        + " order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id limit 1) vc on true";
+    /** El relevo tardío ya está en la bandeja, en el mismo período, dentro de la fila de su excepción VISINT. */
+    static final String IN_VISINT_ROW = "vc.reviewed_at is not null and vc.reviewed_at>=:start and vc.reviewed_at<:end";
+    /** Atención: ya se cuenta como VISINT pendiente o ya se cerró. Si no cumple y falta emitir su incidente, la tardanza sigue contando aquí. */
+    static final String IN_VISINT_ATTENTION = "vc.case_status is not null and vc.case_status<>'APPROVED'";
+    /** Estado que pinta la fila: el del incumplimiento o, si es un solo caso con sus fotos observadas, el de los dos (ExceptionRow.withLate). */
+    static final String CASE_STATUS = "case when vc.case_status is null then " + CONSOLE_STATUS + " when vc.case_status='PENDING' then 'PENDING'"
+        + " when coalesce(lk.last_status,'DRAFT')<>'DRAFT' then 'CONFIRMED' else vc.case_status end";
+    /** Como la pantalla: el caso cerrado va al final. Usa LINKS y VISINT_CASE. */
+    static final String CLOSED_LAST = "case when " + CASE_STATUS + " in ('DISCARDED','CONFIRMED') then 1 else 0 end";
+
+    /** Filtros de la página: usa LINKS (lk) y VISINT_CASE (vc). */
+    static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
+        "point_name", "post_name", RESPONSIBLE, CASE_STATUS,
+        "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
+            + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE
+            + "," + PREVIOUS_TEXT + ",vc.codes," + com.cajamarca.sgi.comando.visint.VisintExceptionResource.LINKED_INCIDENT_CODE.replace("x.group_ids", "coalesce(vc.group_ids,'')") + ")");
+
+    /** Filtro por estados: el del incumplimiento y, en el relevo tardío con fotos observadas, el de una excepción VISINT, que es como se muestra. */
+    private static String states(String management, String visintState, String monitoring) {
+        String own = ConsoleStateFilter.forNonCompliance(management, visintState, monitoring);
+        if (own.isEmpty()) return "";
+        String merged = ConsoleStateFilter.forVisint(management, visintState, monitoring).replace("x.console_status", "(" + CASE_STATUS + ")")
+            .replace("x.has_sanction", "(coalesce(vc.has_sanction,false) or coalesce(lk.live_sanction,false))").replace("x.has_observation", "true").replace("x.management", "'Efectuado'");
+        return " and ((vc.case_status is null" + own + ") or (vc.case_status is not null" + merged + "))";
     }
 
     static final String HANDLED_EXCLUSION = " and not coalesce(lk.handled,false)";
@@ -523,7 +569,7 @@ public class NonComplianceResource {
         return new Row(str(x[0]), str(x[1]), uuid(x[2]), uuid(x[3]), str(x[4]), str(x[5]),
             uuid(x[6]), str(x[7]), str(x[8]), str(x[9]), str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]),
             instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19]),
-            str(x[20]), str(x[21]), bool(x[22]), null, null, previous(str(x[23])), null, null);
+            str(x[20]), str(x[21]), bool(x[22]), null, null, previous(str(x[23])), null, null, null);
     }
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
     private static List<PreviousCase> previous(String json) {
@@ -562,7 +608,50 @@ public class NonComplianceResource {
             .getResultList();
         List<Row> out = new ArrayList<>(rows.size());
         for (Object[] x : rows) out.add(row(x));
-        return withReliefTimes(out, now);
+        return withVisintCases(withReliefTimes(out, now));
+    }
+
+    /** Pone a cada relevo registrado tarde la excepción VISINT del mismo relevo, si la hay: la pantalla los muestra como un solo caso. */
+    private List<Row> withVisintCases(List<Row> rows) {
+        List<UUID> late = rows.stream().filter(r -> "RELEVO".equals(r.kind()) && LATE_TITLE.equals(r.title())).map(Row::assignmentId).toList();
+        if (late.isEmpty() || visint == null) return rows;
+        Map<String, com.cajamarca.sgi.comando.visint.VisintExceptionResource.ExceptionRow> cases = visint.lateReliefCases(late);
+        return rows.stream().map(r -> cases.containsKey(r.id()) ? r.withVisint(cases.get(r.id())) : r).toList();
+    }
+
+    /** Relevo registrado tarde, para mostrarlo dentro de la excepción VISINT del mismo relevo. {@code incident}: el emitido desde el incumplimiento. */
+    public record LateRelief(String caseId, String code, UUID assignmentId, UUID employeeId, Instant expectedFrom, Instant expectedTo, String detail,
+                             List<PreviousCase> previous, LinkedIncident incident) {}
+
+    /** Rama de relevos de {@link #SQL} sin el corte por período: el que la usa indica las asignaciones. */
+    private static final String RELIEF_BRANCH = SQL.substring(SQL.indexOf("select gi.nc"), SQL.lastIndexOf("union all", SQL.indexOf("select 'CONSIGNA:'")))
+        .replace(" and sh.starts_at>=:start and sh.starts_at<:end", "").stripTrailing();
+    /**
+     * Relevos registrados tarde de las asignaciones {@code assignments} (subconsulta o parámetro), con las mismas reglas que la bandeja:
+     * uno por turno. handled y live_sanction: su incidente más reciente ya se emitió y tiene sanción vigente; texts: por lo que se busca.
+     * Parámetros: tenant, companies y los de {@link #lateReliefParams}.
+     */
+    public static String lateReliefs(String assignments) {
+        return "select x.id, x.assignment_id, x.employee_id, x.expected_from, x.expected_to, x.detail, x.previous,"
+            + " coalesce(lk.last_status,'DRAFT')<>'DRAFT' as handled, coalesce(lk.live_sanction,false) as live_sanction,"
+            + " concat_ws(' ', 'REV-'||upper(left(split_part(x.id,':',2),8)), x.title, x.label, x.detail, " + LINKED_INCIDENT_CODE + ", " + PREVIOUS_TEXT + ") as texts"
+            + " from (" + RELIEF_BRANCH + " and a.id in (" + assignments + ")) as x(" + PAGE_COLUMNS + ")" + LINKS + " where x.title='" + LATE_TITLE + "'";
+    }
+    public static Map<String, Object> lateReliefParams(EntityManager em, UUID tenant, Instant now) {
+        int grace = lateCoverageGraceMinutes(em, tenant);
+        return Map.of("now", now, "reliefDue", now, "lateCoverageDue", now.minus(Duration.ofMinutes(grace)), "lateCoverageGrace", grace);
+    }
+    @SuppressWarnings("unchecked")
+    public static List<LateRelief> lateReliefs(EntityManager em, UUID tenant, Set<UUID> companies, String username, Collection<UUID> assignments) {
+        List<UUID> ids = assignments.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty() || companies.isEmpty()) return List.of();
+        Map<String, Object> params = new LinkedHashMap<>(lateReliefParams(em, tenant, Instant.now()));
+        params.put("tenant", tenant); params.put("companies", companies); params.put("assignments", ids);
+        List<Object[]> rows = ConsolePage.bind(em.createNativeQuery(lateReliefs(":assignments")), params).getResultList();
+        Map<String, LinkedIncident> incidents = rows.isEmpty() ? Map.of()
+            : IncidentNotificationResource.nonComplianceIncidents(em, tenant, companies, username, rows.stream().map(r -> str(r[0])).toList());
+        return rows.stream().map(r -> new LateRelief(str(r[0]), "REV-" + str(r[0]).split(":")[1].substring(0, 8).toUpperCase(Locale.ROOT), uuid(r[1]), uuid(r[2]),
+            instant(r[3]), instant(r[4]), str(r[5]), previous(str(r[6])), incidents.get(str(r[0])))).toList();
     }
 
     /** Ventana de Monitoreo desde la base; sin fila o fuera de 0..120 rige el valor por defecto (10). */

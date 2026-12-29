@@ -66,6 +66,8 @@ public class CommunicationService {
             throw new BadRequestException("Bloqueante y Firma Digital solo aplican a un Comunicado Oficial.");
         boolean personalized = req.pdfFields() != null && !req.pdfFields().isEmpty();
         if (personalized && !official) throw new BadRequestException("El llenado automático solo aplica a un Comunicado Oficial.");
+        if (personalized && !signature && req.pdfFields().stream().anyMatch(f -> f != null && PdfFieldFiller.SIGNATURE.equals(f.field())))
+            throw new BadRequestException("La posición de la firma requiere activar Firma Digital.");
         if (official) {
             List<UUID> ids = req.attachmentIds() == null ? List.of() : req.attachmentIds();
             long pdfs = ids.stream().distinct().map(id -> CommunicationAttachment.<CommunicationAttachment>find(

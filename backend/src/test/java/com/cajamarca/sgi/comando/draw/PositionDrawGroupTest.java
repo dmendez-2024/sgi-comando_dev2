@@ -297,8 +297,8 @@ class PositionDrawGroupTest {
         Scenario s = scenario(4);
         s.dayAt(DAY, Map.of(0, 7, 1, 6, 2, 7, 3, 6));                              // Patio 1 a las 07:00, Patio 2 a las 06:00
         GroupDto g = enabled(groups.create(s.a, "Operativo", s.postIds(), "coord"));
-        assertTrue(draws.dueGroups(at(DAY, 5).minusSeconds(60)).stream().noneMatch(d -> d.groupId().equals(g.id())));
-        assertEquals(1, draws.dueGroups(at(DAY, 5)).stream().filter(d -> d.groupId().equals(g.id())).count());
+        assertTrue(draws.dueGroups(at(DAY, 5).minusSeconds(16 * 60)).stream().noneMatch(d -> d.groupId().equals(g.id())));
+        assertEquals(1, draws.dueGroups(at(DAY, 5).minusSeconds(15 * 60)).stream().filter(d -> d.groupId().equals(g.id())).count());
         assertEquals(Outcome.APPLIED, draws.execute(g.id(), "D:" + DAY, at(DAY, 5)));
         assertTrue(draws.dueGroups(at(DAY, 6)).stream().noneMatch(d -> d.groupId().equals(g.id())), "Patio 1 no dispara otro sorteo");
     }

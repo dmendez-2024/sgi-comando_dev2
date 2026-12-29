@@ -6,6 +6,7 @@ import com.cajamarca.sgi.comando.execution.EvidenceObject;
 import com.cajamarca.sgi.comando.interconnections.IntegrationResult;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.operation.DhoSanctionAdapter;
+import com.cajamarca.sgi.comando.operation.IncidentNotificationResource;
 import com.cajamarca.sgi.comando.settings.SanctionSettings;
 import com.cajamarca.sgi.comando.storage.StorageService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -197,7 +198,9 @@ public class SanctionDeliveryWorker {
             s.id, s.deliveryEventId, s.deliveryStatus, httpStatus, attempt, s.deliveryLastError);
     }
 
-    private SanctionDhoPayload.Place place(SanctionEntity s) {
+    /** RRHH pide los nombres como texto: un Puesto de Coordinación va con los mismos que muestra la Consola. */
+    SanctionDhoPayload.Place place(SanctionEntity s) {
+        if (s.coordinationPostId != null) return coordinationPlace(s);
         @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
             select p.name,po.name,p.client_name,co.name
             from point p
@@ -209,6 +212,19 @@ public class SanctionDeliveryWorker {
         if (rows.isEmpty()) throw new IllegalArgumentException("Punto de la sanción no encontrado");
         Object[] r = rows.getFirst();
         return new SanctionDhoPayload.Place(str(r[0]), str(r[1]), str(r[2]), str(r[3]));
+    }
+
+    private SanctionDhoPayload.Place coordinationPlace(SanctionEntity s) {
+        @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
+            select cp.name,co.name
+            from coordination_post cp
+            left join company co on co.id=cp.company_id and co.instance_country_id=cp.instance_country_id
+            where cp.id=:post and cp.instance_country_id=:tenant
+            """).setParameter("post", s.coordinationPostId).setParameter("tenant", s.instanceCountryId).getResultList();
+        if (rows.isEmpty()) throw new IllegalArgumentException("Puesto de Coordinación de la sanción no encontrado");
+        Object[] r = rows.getFirst();
+        return new SanctionDhoPayload.Place(IncidentNotificationResource.COORDINATION_POINT, str(r[0]),
+            IncidentNotificationResource.COORDINATION_CLIENT, str(r[1]));
     }
 
     /** Hasta 3 imágenes de la sanción (supervisión o incidente), en base64. */

@@ -25,7 +25,7 @@ public class ConsoleCoverageResource {
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
 
-    /** state: SIN_AGENTE (turno sin agente), REEMPLAZO (reemplazo designado sin relevo confirmado) o RELEVO_PENDIENTE (agente sin relevo). */
+    /** state: SIN_AGENTE (turno sin agente), REEMPLAZO (reemplazo designado sin relevo confirmado), REEMPLAZO_MONITOREO (Monitoreo no registra relevo) o RELEVO_PENDIENTE (agente sin relevo). */
     public record Row(String id, UUID shiftId, UUID postId, String postCode, String post, String point, String client, String company,
                       String city, String shiftCode, Instant startsAt, Instant endsAt, String responsible, String state, String detail) {}
 
@@ -51,12 +51,12 @@ public class ConsoleCoverageResource {
                                  @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                  @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
                                  @QueryParam("responsible") String responsible) {
-        return query(COLUMNS + ConsignmentCardQueries.COVERAGE_FROM, offset, limit, query, company, client, city, point, post, responsible);
+        return query(COLUMNS + ConsignmentCardQueries.COVERAGE_FROM, "pt.company_id", offset, limit, query, company, client, city, point, post, responsible);
     }
 
     /** Página con las columnas de {@link #COLUMNS} sobre el from indicado (coberturas pendientes o reasignaciones activas); respeta el alcance. */
     @SuppressWarnings("unchecked")
-    ConsolePage<Row> query(String selectFrom, int offset, int limit, String query, String company, String client, String city, String point,
+    ConsolePage<Row> query(String selectFrom, String companyColumn, int offset, int limit, String query, String company, String client, String city, String point,
                            String post, String responsible) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
@@ -64,7 +64,7 @@ public class ConsoleCoverageResource {
         Map<String, Object> params = ConsolePage.params();
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, null).where(FILTER_COLUMNS, params);
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies); params.put("now", Instant.now());
-        String body = " from (" + selectFrom + " and pt.company_id in (:companies)) as x(" + PAGE_COLUMNS + ") where true" + where;
+        String body = " from (" + selectFrom + " and " + companyColumn + " in (:companies)) as x(" + PAGE_COLUMNS + ") where true" + where;
         long total = ((Number) ConsolePage.bind(em.createNativeQuery("select count(*)" + body), params).getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
         Map<String, Object> pageParams = new LinkedHashMap<>(params);

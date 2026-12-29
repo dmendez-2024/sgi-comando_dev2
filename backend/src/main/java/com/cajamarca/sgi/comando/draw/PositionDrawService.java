@@ -29,7 +29,7 @@ import org.jboss.logging.Logger;
  * Sorteo automático de puestos por grupo y día. Un grupo ({@link PositionDrawGroupService}) reúne puestos de uno o varios
  * puntos del mismo cliente y Compañía.
  *
- * <p>Reglas: se ejecuta una vez por grupo y día, {@code sgi.draw.lead-minutes} (60 por defecto) antes del primer turno de
+ * <p>Reglas: se ejecuta una vez por grupo y día, {@code sgi.draw.lead-minutes} (75 por defecto) antes del primer turno de
  * ese día entre todos sus puestos. Un cambio de puestos o una activación vale para el siguiente turno que aún no empieza:
  * solo cuentan los días cuyo primer turno es posterior al cambio; el turno en curso y un día ya resuelto no se tocan.
  * Toma las asignaciones que el coordinador ya dejó hechas para ese día y reparte al azar las personas entre los puestos del
@@ -44,12 +44,12 @@ public class PositionDrawService {
     static final String ACTOR = "SISTEMA:SORTEO";
     /**
      * Si el sorteo no se resolvió a esta distancia del primer turno del día, se cierra conservando la planificación
-     * y el runtime del Operador deja de esperarlo. Entre la anticipación (60 min) y este límite se reintenta cada minuto.
+     * y el runtime del Operador deja de esperarlo. Entre la anticipación (75 min) y este límite se reintenta cada minuto.
      */
     static final Duration GATE_RELEASE = Duration.ofMinutes(30);
 
     /** El sorteo diario corre esta cantidad de minutos antes del primer turno del día. */
-    @ConfigProperty(name = "sgi.draw.lead-minutes", defaultValue = "60") int leadMinutes;
+    @ConfigProperty(name = "sgi.draw.lead-minutes", defaultValue = "75") int leadMinutes;
 
     @Inject TenantContext tenant;
     @Inject AssignmentOverlapGuard overlapGuard;
